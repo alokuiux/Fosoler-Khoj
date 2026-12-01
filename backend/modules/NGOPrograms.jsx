@@ -1,63 +1,4 @@
-// NGOPrograms.jsx — NGO role · Farmer-support programs: training, awareness, advisory, input support and more
-// NGOs, banks and agricultural support organizations publish programs and manage who joined; farmers browse, enroll / leave and see their enrollments;
-// admins verify organizations and remove inappropriate programs.
-// Routes: /api/programs (list, create, update, delete, enroll, participants, remove participant), /api/ngo (profile, directory, verify)
 const { fail, db, auth, allow } = require('./common.js');
-
-const T = 'ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
-const tables = [
-  `CREATE TABLE IF NOT EXISTS ngo_profiles (
-    user_id INT UNSIGNED NOT NULL,
-    organization VARCHAR(200) NOT NULL,
-    focus VARCHAR(300) NULL,
-    website VARCHAR(200) NULL,
-    description VARCHAR(1000) NULL,
-    reg_no VARCHAR(80) NULL,
-    org_type VARCHAR(30) NOT NULL DEFAULT 'ngo',
-    verified TINYINT(1) NOT NULL DEFAULT 0,
-    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    PRIMARY KEY (user_id),
-    CONSTRAINT fk_ngo_profiles_user FOREIGN KEY (user_id) REFERENCES users(id) ON UPDATE CASCADE ON DELETE CASCADE
-  ) ${T}`,
-
-  `CREATE TABLE IF NOT EXISTS ngo_programs (
-    id INT UNSIGNED NOT NULL AUTO_INCREMENT,
-    ngo_id INT UNSIGNED NOT NULL,
-    title VARCHAR(200) NOT NULL,
-    type VARCHAR(30) NOT NULL DEFAULT 'training',
-    description VARCHAR(2000) NULL,
-    mode ENUM('in_person','online') NOT NULL DEFAULT 'in_person',
-    division VARCHAR(80) NULL,
-    district VARCHAR(80) NULL,
-    venue VARCHAR(200) NULL,
-    online_link VARCHAR(300) NULL,
-    start_date DATE NOT NULL,
-    end_date DATE NULL,
-    seats INT UNSIGNED NULL,
-    contact_phone VARCHAR(30) NULL,
-    status ENUM('open','closed','completed','cancelled') NOT NULL DEFAULT 'open',
-    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    PRIMARY KEY (id),
-    INDEX idx_programs_ngo (ngo_id),
-    INDEX idx_programs_start (start_date),
-    CONSTRAINT fk_programs_ngo FOREIGN KEY (ngo_id) REFERENCES users(id) ON UPDATE CASCADE ON DELETE CASCADE
-  ) ${T}`,
-
-  `CREATE TABLE IF NOT EXISTS program_enrollments (
-    id INT UNSIGNED NOT NULL AUTO_INCREMENT,
-    program_id INT UNSIGNED NOT NULL,
-    farmer_id INT UNSIGNED NOT NULL,
-    status ENUM('registered','cancelled') NOT NULL DEFAULT 'registered',
-    message VARCHAR(300) NULL,
-    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (id),
-    UNIQUE KEY uq_enroll (program_id, farmer_id),
-    INDEX idx_enroll_farmer (farmer_id),
-    CONSTRAINT fk_enroll_program FOREIGN KEY (program_id) REFERENCES ngo_programs(id) ON UPDATE CASCADE ON DELETE CASCADE,
-    CONSTRAINT fk_enroll_farmer FOREIGN KEY (farmer_id) REFERENCES users(id) ON UPDATE CASCADE ON DELETE CASCADE
-  ) ${T}`,
-];
 
 const TYPES = ['training', 'awareness', 'advisory', 'input_support', 'financial_support', 'market_linkage', 'other'];
 const ORG_TYPES = ['ngo', 'bank', 'agri_support', 'other'];
@@ -86,8 +27,6 @@ const programValues = (b, fallbackPhone) => [b.title.trim().slice(0, 200), b.typ
   (b.division || '').trim().slice(0, 80) || null, (b.district || '').trim().slice(0, 80) || null, b.mode === 'online' ? null : (b.venue || '').trim().slice(0, 200) || null,
   b.mode === 'online' ? (b.online_link || '').trim().slice(0, 300) : null, b.start_date, b.end_date || null, b.seats === '' || b.seats == null ? null : Math.floor(Number(b.seats)), ((b.contact_phone || '').trim() || fallbackPhone || '').slice(0, 30) || null];
 
-
-/* The online meeting link is only shown to the organization that owns the program, admins, and farmers who joined it. */
 function shape(row, user) {
   if (!row) return row;
   const allowed = user.role === 'admin' || row.ngo_id === user.id || row.my_status === 'registered';
@@ -99,7 +38,6 @@ const shapeAll = (rows, user) => rows.map((r) => shape(r, user));
 const one = async (id, user) => shape(await db.get(`${PROGRAM(user.id)} WHERE p.id=?`, [id]), user);
 
 module.exports = function mountNGOPrograms(app) {
-  /* ─────────── NGO organisation profile ─────────── */
   app.get('/api/ngo/profile', auth, allow('ngo'), async (req, res) => {
     try { res.json((await db.get('SELECT * FROM ngo_profiles WHERE user_id=?', [req.user.id])) || { user_id: req.user.id, organization: req.user.name, focus: '', website: '', description: '', reg_no: '', org_type: 'ngo', verified: 0 }); }
     catch (e) { console.error(e); fail(res, 500, 'Could not load the organization profile.'); }
@@ -136,7 +74,6 @@ module.exports = function mountNGOPrograms(app) {
     } catch (e) { console.error(e); fail(res, 500, 'Could not update the NGO.'); }
   });
 
-  /* ─────────── programs ─────────── */
   app.get('/api/programs', auth, allow('farmer', 'ngo', 'admin'), async (req, res) => {
     try {
       const where = [], args = [];
@@ -179,7 +116,6 @@ module.exports = function mountNGOPrograms(app) {
     } catch (e) { console.error(e); fail(res, 500, 'Could not update the program.'); }
   });
 
-  /* Quick status change (close enrollment, reopen, mark completed) without re-sending the whole form. */
   app.patch('/api/programs/:id/status', auth, allow('ngo', 'admin'), async (req, res) => {
     try {
       const p = await db.get('SELECT * FROM ngo_programs WHERE id=?', [Number(req.params.id) || 0]);
@@ -210,7 +146,6 @@ module.exports = function mountNGOPrograms(app) {
     } catch (e) { console.error(e); fail(res, 500, 'Could not load participants.'); }
   });
 
-  /* The organization (or an admin) can remove a participant, e.g. a duplicate or no-show. */
   app.delete('/api/programs/:id/participants/:farmerId', auth, allow('ngo', 'admin'), async (req, res) => {
     try {
       const p = await db.get('SELECT * FROM ngo_programs WHERE id=?', [Number(req.params.id) || 0]);
@@ -222,7 +157,6 @@ module.exports = function mountNGOPrograms(app) {
     } catch (e) { console.error(e); fail(res, 500, 'Could not remove the participant.'); }
   });
 
-  /* ─────────── farmer enrollment ─────────── */
   app.post('/api/programs/:id/enroll', auth, allow('farmer'), async (req, res) => {
     try {
       const p = await db.get('SELECT *, (COALESCE(end_date, start_date) < CURDATE()) AS ended FROM ngo_programs WHERE id=?', [Number(req.params.id) || 0]);
