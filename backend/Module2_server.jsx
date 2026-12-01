@@ -1,43 +1,10 @@
-// server.jsx — Fosoler Khoj · Module 2: Advisory, Monitoring & AI (single file)
-//
-// Contains everything Module 2 needs on the server:
-//   weather + farm-decision advice, IoT sensor monitoring, water-pump registry (QR codes from the
-//   Water_Pump dataset) with automatic irrigation, crop-disease detection, expert advisory and role dashboards.
-//
-// Two ways to run it (plain CommonJS, so Node runs the .jsx file directly):
-//   1) Mounted by backend/server.js (default):  require('./server.jsx')({ app, db, auth, allow, fail })
-//   2) Standalone for testing:                   node backend/server.jsx   (port MODULE2_PORT, default 4001)
-//
-// DATABASE SAFETY: only `CREATE TABLE IF NOT EXISTS` for new tables. The existing `users`,
-// `listings` tables and all stored data are never altered. The AI key is read from backend/.env only.
+
 const express = require('express');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const rateLimit = require('express-rate-limit');
 
-// ───────────── Water_Pump dataset: 100 pump QR codes (decoded from the images) ─────────────
-const PUMP_CODES = [
-  'NWAAALRZFYMC3', 'NWAAALRZFYML2', 'NWAAALRZFYMU5', 'NWAAALRZFYM44', 'NWAAALRZFYLC7', 'NWAAALRZFYLL6',
-  'NWAAALRZFYLU9', 'NWAAALRZFYL48', 'NWAAALRZFYKCT', 'NWAAALRZFYKLS', 'NWAAALRZFYKUV', 'NWAAALRZFYK4U',
-  'NWAAALRZFYJCX', 'NWAAALRZFYJLW', 'NWAAALRZFYJUZ', 'NWAAALRZFYJ4Y', 'NWAAALRZFYRCK', 'NWAAALRZFYRLJ',
-  'NWAAALRZFYRUM', 'NWAAALRZFYR4L', 'NWAAALRZFYQCP', 'NWAAALRZFYQLN', 'NWAAALRZFYQUR', 'NWAAALRZFYQ4Q',
-  'NWAAALRZFYPCB', 'NWAAALRZFYPLA', 'NWAAALRZFYPUD', 'NWAAALRZFYP4C', 'NWAAALRZFYNCF', 'NWAAALRZFYNLE',
-  'NWAAALRZFYNUH', 'NWAAALRZFYN4G', 'NWAAALRZFYDD3', 'NWAAALRZFYDM2', 'NWAAALRZFYDV5', 'NWAAALRZFYD54',
-  'NWAAALRZFYCD7', 'NWAAALRZFYCM6', 'NWAAALRZFYCV9', 'NWAAALRZFYC58', 'NWAAALRZFYBDT', 'NWAAALRZFYBMS',
-  'NWAAALRZFYBVV', 'NWAAALRZFYB5U', 'NWAAALRZFYADX', 'NWAAALRZFYAMW', 'NWAAALRZFYAVZ', 'NWAAALRZFYA5Y',
-  'NWAAALRZFYHDK', 'NWAAALRZFYHMJ', 'NWAAALRX3YHXQ', 'NWAAALRX3YH7R', 'NWAAALRX3YGFJ', 'NWAAALRX3YGPK',
-  'NWAAALRX3YGXL', 'NWAAALRX3YG7M', 'NWAAALRX3YFFE', 'NWAAALRX3YFPF', 'NWAAALRX3YFXG', 'NWAAALRX3YF7H',
-  'NWAAALRX3YEFA', 'NWAAALRX3YEPB', 'NWAAALRX3YEXC', 'NWAAALRX3YE7D', 'NWAAALRX3Y5G6', 'NWAAALRX3Y5Q7',
-  'NWAAALRX3Y5Y8', 'NWAAALRX3Y589', 'NWAAALRX3Y4G2', 'NWAAALRX3Y4Q3', 'NWAAALRX3Y4Y4', 'NWAAALRX3Y485',
-  'NWAAALRX3Y3GW', 'NWAAALRX3Y3QX', 'NWAAALRX3Y3YY', 'NWAAALRX3Y38Z', 'NWAAALRX3Y2GS', 'NWAAALRX3Y2QT',
-  'NWAAALRX3Y2YU', 'NWAAALRX3Y28V', 'NWAAALRX3Y9GN', 'NWAAALRX3Y9QP', 'NWAAALRX3Y9YQ', 'NWAAALRX3Y98R',
-  'NWAAALRX3Y8GJ', 'NWAAALRX3Y8QK', 'NWAAALRX3Y8YL', 'NWAAALRX3Y88M', 'NWAAALRX3Y7GE', 'NWAAALRX3Y7QF',
-  'NWAAALRX3Y7YG', 'NWAAALRX3Y78H', 'NWAAALRX3Y6GA', 'NWAAALRX3Y6QB', 'NWAAALRX3Y6YC', 'NWAAALRX3Y68D',
-  'NWAAALRX3YVH6', 'NWAAALRX3YVR7', 'NWAAALRX3YVZ8', 'NWAAALRX3YV99',
-];
-
-// ───────────── Prompts ─────────────
 const PROMPTS = {
   diseaseVision: ({ crop, symptoms, sensor }) => `You are a crop pathologist helping a Bangladeshi farmer. Crop: ${crop || 'unknown'}. Reported symptoms: ${(symptoms || []).join(', ') || 'none'}. Sensor data: ${JSON.stringify(sensor || {})}.
 Analyse the photo and reply with ONLY JSON (no markdown) in this shape:
@@ -45,9 +12,6 @@ Analyse the photo and reply with ONLY JSON (no markdown) in this shape:
 Give at most 3 diagnoses, most likely first. Use only chemicals commonly available in Bangladesh and tell the farmer to follow the label. If the image is not a plant, set healthy=null and explain in notes.`,
 };
 
-// ───────────── Reference data ─────────────
-// Static reference data for Module 2: district coordinates, weather codes,
-// seasonal crop tips and the disease knowledge base used by the rule engine.
 
 const DISTRICTS = {
   Dhaka: [23.8103, 90.4125], Gazipur: [23.9999, 90.4203], Narayanganj: [23.6238, 90.5], Tangail: [24.2513, 89.9167],
@@ -93,7 +57,6 @@ const WMO = [
 ];
 const wmo = (c) => { const r = WMO.find(([codes]) => codes.includes(c)) || WMO[3]; return { en: r[1], bn: r[2], icon: r[3] }; };
 
-// Bangladesh crop calendar tip per month (index 0 = January)
 const MONTH_TIPS = [
   ['Boro rice seedlings are in the field: keep 2–3 cm water and protect from cold fog.', 'বোরো ধানের চারা মাঠে: ২–৩ সেমি পানি রাখুন এবং শীতের কুয়াশা থেকে রক্ষা করুন।'],
   ['Top-dress boro with urea and watch for blast on foggy mornings. Harvest mustard and potato.', 'বোরোতে ইউরিয়া উপরি প্রয়োগ করুন, কুয়াশায় ব্লাস্ট লক্ষ্য রাখুন। সরিষা ও আলু তুলুন।'],
@@ -109,8 +72,6 @@ const MONTH_TIPS = [
   ['Transplant Boro in cold-safe seedbeds, protect seedlings with polythene at night.', 'বোরো রোপণ করুন; রাতে চারা পলিথিন দিয়ে ঢেকে ঠান্ডা থেকে বাঁচান।'],
 ];
 
-// ---- Disease knowledge base ----
-// symptoms: codes the farmer can tick; env: favourable conditions (hum %, temp °C, wet = rainy/wet soil)
 const SYMPTOMS = ['yellowing', 'brown_spots', 'dark_lesions', 'white_powder', 'wilting', 'curling', 'holes', 'rot', 'stunted', 'edge_drying'];
 const DISEASES = [
   { id: 'rice_blast', crops: ['rice', 'paddy', 'ধান'], type: 'fungal', symptoms: ['brown_spots', 'dark_lesions', 'edge_drying'], env: { hum: [80, 100], temp: [20, 30] },
@@ -163,137 +124,11 @@ const DISEASES = [
     prevent: ['Add compost and follow a soil-test based fertiliser plan.', 'কম্পোস্ট দিন ও মাটি পরীক্ষা অনুযায়ী সার দিন।'] },
 ];
 
-
-// ───────────── Database tables (additive only) ─────────────
-const T = 'ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
-
-const statements = [
-  `CREATE TABLE IF NOT EXISTS iot_devices (
-    id INT UNSIGNED NOT NULL AUTO_INCREMENT,
-    farmer_id INT UNSIGNED NOT NULL,
-    name VARCHAR(120) NOT NULL,
-    field_name VARCHAR(160),
-    device_key VARCHAR(64) NOT NULL UNIQUE,
-    last_seen TIMESTAMP NULL DEFAULT NULL,
-    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (id),
-    INDEX idx_iot_devices_farmer (farmer_id),
-    CONSTRAINT fk_iot_devices_farmer FOREIGN KEY (farmer_id) REFERENCES users(id)
-      ON UPDATE CASCADE ON DELETE CASCADE
-  ) ${T}`,
-
-  `CREATE TABLE IF NOT EXISTS sensor_readings (
-    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-    device_id INT UNSIGNED NOT NULL,
-    soil_moisture DECIMAL(5,2) NULL,
-    soil_temp DECIMAL(5,2) NULL,
-    soil_ph DECIMAL(4,2) NULL,
-    air_temp DECIMAL(5,2) NULL,
-    humidity DECIMAL(5,2) NULL,
-    light_lux INT NULL,
-    recorded_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (id),
-    INDEX idx_readings_device_time (device_id, recorded_at),
-    CONSTRAINT fk_readings_device FOREIGN KEY (device_id) REFERENCES iot_devices(id)
-      ON UPDATE CASCADE ON DELETE CASCADE
-  ) ${T}`,
-
-  `CREATE TABLE IF NOT EXISTS disease_reports (
-    id INT UNSIGNED NOT NULL AUTO_INCREMENT,
-    user_id INT UNSIGNED NOT NULL,
-    crop VARCHAR(120) NOT NULL,
-    image_path VARCHAR(255) NULL,
-    symptoms TEXT NULL,
-    sensor_data TEXT NULL,
-    engine VARCHAR(30) NOT NULL DEFAULT 'rules',
-    top_disease VARCHAR(160) NULL,
-    confidence INT NULL,
-    result MEDIUMTEXT NOT NULL,
-    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (id),
-    INDEX idx_reports_user (user_id),
-    CONSTRAINT fk_reports_user FOREIGN KEY (user_id) REFERENCES users(id)
-      ON UPDATE CASCADE ON DELETE CASCADE
-  ) ${T}`,
-
-  `CREATE TABLE IF NOT EXISTS advisory_requests (
-    id INT UNSIGNED NOT NULL AUTO_INCREMENT,
-    farmer_id INT UNSIGNED NOT NULL,
-    crop VARCHAR(120) NOT NULL,
-    category VARCHAR(40) NOT NULL DEFAULT 'crop',
-    question TEXT NOT NULL,
-    status ENUM('open','answered') NOT NULL DEFAULT 'open',
-    answer TEXT NULL,
-    expert_id INT UNSIGNED NULL,
-    answered_at TIMESTAMP NULL DEFAULT NULL,
-    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (id),
-    INDEX idx_adv_req_farmer (farmer_id),
-    INDEX idx_adv_req_status (status),
-    CONSTRAINT fk_adv_req_farmer FOREIGN KEY (farmer_id) REFERENCES users(id)
-      ON UPDATE CASCADE ON DELETE CASCADE,
-    CONSTRAINT fk_adv_req_expert FOREIGN KEY (expert_id) REFERENCES users(id)
-      ON UPDATE CASCADE ON DELETE SET NULL
-  ) ${T}`,
-
-  `CREATE TABLE IF NOT EXISTS advisory_tips (
-    id INT UNSIGNED NOT NULL AUTO_INCREMENT,
-    expert_id INT UNSIGNED NOT NULL,
-    title VARCHAR(200) NOT NULL,
-    crop VARCHAR(120) NULL,
-    category VARCHAR(40) NOT NULL DEFAULT 'crop',
-    body TEXT NOT NULL,
-    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (id),
-    INDEX idx_adv_tips_expert (expert_id),
-    CONSTRAINT fk_adv_tips_expert FOREIGN KEY (expert_id) REFERENCES users(id)
-      ON UPDATE CASCADE ON DELETE CASCADE
-  ) ${T}`,
-  `CREATE TABLE IF NOT EXISTS water_pumps (
-    id INT UNSIGNED NOT NULL AUTO_INCREMENT,
-    pump_code VARCHAR(20) NOT NULL UNIQUE,
-    farmer_id INT UNSIGNED NULL,
-    name VARCHAR(120) NULL,
-    field_name VARCHAR(160) NULL,
-    device_id INT UNSIGNED NULL,
-    pump_key VARCHAR(64) NULL,
-    mode ENUM('manual','auto') NOT NULL DEFAULT 'manual',
-    desired_state ENUM('on','off') NOT NULL DEFAULT 'off',
-    status ENUM('unassigned','idle','running') NOT NULL DEFAULT 'unassigned',
-    moisture_low DECIMAL(5,2) NOT NULL DEFAULT 30,
-    moisture_high DECIMAL(5,2) NOT NULL DEFAULT 60,
-    claimed_at TIMESTAMP NULL DEFAULT NULL,
-    last_seen TIMESTAMP NULL DEFAULT NULL,
-    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (id),
-    INDEX idx_pumps_farmer (farmer_id),
-    CONSTRAINT fk_pumps_farmer FOREIGN KEY (farmer_id) REFERENCES users(id)
-      ON UPDATE CASCADE ON DELETE SET NULL,
-    CONSTRAINT fk_pumps_device FOREIGN KEY (device_id) REFERENCES iot_devices(id)
-      ON UPDATE CASCADE ON DELETE SET NULL
-  ) ${T}`,
-
-  `CREATE TABLE IF NOT EXISTS pump_events (
-    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-    pump_id INT UNSIGNED NOT NULL,
-    event VARCHAR(40) NOT NULL,
-    detail VARCHAR(200) NULL,
-    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (id),
-    INDEX idx_pump_events (pump_id, created_at),
-    CONSTRAINT fk_pump_events_pump FOREIGN KEY (pump_id) REFERENCES water_pumps(id)
-      ON UPDATE CASCADE ON DELETE CASCADE
-  ) ${T}`,
-];
-
 async function ensureModule2Tables(pool) {
   for (const sql of statements) await pool.query(sql);
-  // Seed the factory pump registry (QR codes from the Water_Pump dataset). INSERT IGNORE = safe to re-run.
   await pool.query('INSERT IGNORE INTO water_pumps(pump_code) VALUES ?', [PUMP_CODES.map((c) => [c])]);
 }
 
-// ───────────── IoT period analysis (24h / 3d / 7d) ─────────────
-// Pure function: turns the aggregates of ONE period into a summary, findings and recommendations.
 const PERIODS = { '24h': { hours: 24, bucket: 1800, en: 'the last 24 hours', bn: 'গত ২৪ ঘণ্টায়' }, '3d': { hours: 72, bucket: 7200, en: 'the last 3 days', bn: 'গত ৩ দিনে' }, '7d': { hours: 168, bucket: 21600, en: 'the last 7 days', bn: 'গত ৭ দিনে' } };
 const IDEAL = { soil_moisture: [40, 70], soil_temp: [18, 32], soil_ph: [6, 7.5], air_temp: [18, 33], humidity: [50, 80], light_lux: [20000, 70000] };
 const SENSOR_LABEL = { soil_moisture: ['Soil moisture', 'মাটির আর্দ্রতা', '%'], soil_temp: ['Soil temperature', 'মাটির তাপমাত্রা', '°C'], soil_ph: ['Soil pH', 'মাটির pH', ''],
@@ -361,7 +196,6 @@ function analyzePeriod(period, S) {
     else if (x.max > 90000) { F('warn', 'light_lux', `Very strong sunlight — peak ${Math.round(x.max).toLocaleString()} lux`, `খুব তীব্র রোদ — সর্বোচ্চ ${Math.round(x.max).toLocaleString()} লাক্স`); R('Use shade nets for seedlings during peak sun.', 'তীব্র রোদে চারার জন্য শেড নেট ব্যবহার করুন।'); }
     else F('good', 'light_lux', `Sunlight is adequate (peak ${Math.round(x.max).toLocaleString()} lux)`, `সূর্যালোক পর্যাপ্ত (সর্বোচ্চ ${Math.round(x.max).toLocaleString()} লাক্স)`);
   }
-  // multi-day periods: point out the driest day
   const days = (S.daily || []).filter((d) => d.soil_moisture != null);
   if (period !== '24h' && days.length >= 2 && M.soil_moisture) {
     const dry = days.reduce((a, b) => (b.soil_moisture < a.soil_moisture ? b : a));
@@ -374,13 +208,10 @@ function analyzePeriod(period, S) {
   return out;
 }
 
-// ───────────── API routes ─────────────
-
 function mountModule2({ app, db, auth, allow, fail }) {
   const num = (v, min, max) => { if (v === '' || v == null) return null; const n = Number(v); return Number.isFinite(n) && n >= min && n <= max ? n : null; };
   const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch((e) => { console.error(e); fail(res, 500, 'Something went wrong. Please try again.'); });
 
-  /* ───────────────────────── 1. WEATHER ───────────────────────── */
   const wxCache = new Map();
 
   function buildAdvice(cur, d) {
@@ -391,7 +222,6 @@ function mountModule2({ app, db, auth, allow, fail }) {
     const prob48 = Math.max(d[0]?.prob || 0, d[1]?.prob || 0);
     const windMax = Math.max(d[0]?.wind || 0, d[1]?.wind || 0);
 
-    // Irrigation
     if (rain48 >= 10 || prob48 >= 70)
       add('irrigation', 'good', 'Hold irrigation', 'সেচ বন্ধ রাখুন', `Rain is likely (about ${rain48.toFixed(0)} mm in 48 hours). Skip irrigation to save water and avoid waterlogging.`, `আগামী ৪৮ ঘণ্টায় প্রায় ${rain48.toFixed(0)} মিমি বৃষ্টির সম্ভাবনা। পানি বাঁচাতে ও জলাবদ্ধতা এড়াতে সেচ দেবেন না।`);
     else if (rain3 < 2 && d[0]?.tmax >= 32)
@@ -399,17 +229,14 @@ function mountModule2({ app, db, auth, allow, fail }) {
     else
       add('irrigation', 'good', 'Normal irrigation', 'স্বাভাবিক সেচ', 'No extreme weather ahead. Check soil moisture by hand and irrigate only if the top 5 cm is dry.', 'আবহাওয়া স্বাভাবিক। মাটির ওপরের ৫ সেমি শুকনো হলেই সেচ দিন।');
 
-    // Harvest
     const dry = d.slice(0, 4).findIndex((x) => x.rain < 1 && x.prob <= 30);
     if (dry === 0) add('harvest', 'good', 'Good harvest day today', 'আজ ফসল কাটার ভালো দিন', 'Dry weather today. Harvest mature crops and dry them in the sun the same day.', 'আজ আবহাওয়া শুকনো। পাকা ফসল কাটুন এবং একই দিনে রোদে শুকান।');
     else if (dry > 0) add('harvest', 'warn', `Best harvest day: ${d[dry].date}`, `ফসল কাটার সেরা দিন: ${d[dry].date}`, 'Rain is possible before then. Harvest only fully mature crops now and keep cut produce covered.', 'এর আগে বৃষ্টির সম্ভাবনা আছে। শুধু পুরো পাকা ফসল কাটুন এবং কাটা ফসল ঢেকে রাখুন।');
     else add('harvest', 'danger', 'No dry window for 4 days', '৪ দিন শুকনো সময় নেই', 'Harvest only what is ready in rain gaps, thresh under cover and dry grain quickly to avoid sprouting and mould.', 'বৃষ্টির ফাঁকে শুধু পাকা ফসল কাটুন, ঢাকা জায়গায় মাড়াই করুন এবং ধান দ্রুত শুকান।');
 
-    // Spraying
     if (windMax >= 25 || prob48 >= 60) add('spray', 'warn', 'Postpone spraying', 'স্প্রে পিছিয়ে দিন', 'Wind or rain would wash away or drift the spray. Wait for a calm, dry spell.', 'বাতাস বা বৃষ্টিতে স্প্রে ভেসে বা ধুয়ে যাবে। শান্ত ও শুকনো সময়ের অপেক্ষা করুন।');
     else add('spray', 'good', 'Good spraying conditions', 'স্প্রে করার ভালো সময়', 'Low wind and little rain. Spray early morning, and follow label doses and waiting periods.', 'বাতাস কম, বৃষ্টি কম। ভোরে স্প্রে করুন এবং লেবেলের মাত্রা ও অপেক্ষার সময় মানুন।');
 
-    // Alerts
     if (d.slice(0, 3).some((x) => x.rain >= 50)) add('alert', 'danger', 'Heavy rain alert', 'ভারী বৃষ্টির সতর্কতা', 'Clear drainage channels, raise seedbeds, and move harvested crops and inputs to high, dry places.', 'নিষ্কাশন নালা পরিষ্কার করুন, বীজতলা উঁচু করুন এবং কাটা ফসল ও উপকরণ উঁচু শুকনো জায়গায় রাখুন।');
     if (d[0]?.tmax >= 36) add('alert', 'danger', 'Extreme heat', 'তীব্র গরম', 'Mulch the soil, irrigate in cool hours, and avoid field work at noon.', 'মালচিং করুন, ঠান্ডা সময়ে সেচ দিন এবং দুপুরে মাঠে কাজ এড়ান।');
     else if (d[0]?.tmax >= 33) add('alert', 'warn', 'Heat stress risk', 'গরমের চাপ', 'Watch for leaf wilting at midday. Light mulch and evening irrigation help.', 'দুপুরে পাতা নেতিয়ে পড়ছে কিনা দেখুন। হালকা মালচ ও সন্ধ্যায় সেচ উপকারী।');
@@ -417,7 +244,6 @@ function mountModule2({ app, db, auth, allow, fail }) {
     if ((cur.humidity >= 85 && cur.temp >= 20 && cur.temp <= 32) || rain3 >= 15)
       add('disease', 'warn', 'Fungal and bacterial disease risk', 'ছত্রাক ও ব্যাকটেরিয়া রোগের ঝুঁকি', 'Warm and humid weather favours blast, blight and mildew. Scout your field and use Disease Check if you see spots.', 'উষ্ণ ও আর্দ্র আবহাওয়ায় ব্লাস্ট, ধ্বসা ও মিলডিউ বাড়ে। মাঠ দেখুন, দাগ দেখলে রোগ শনাক্তকরণ ব্যবহার করুন।');
 
-    // Seasonal crop management
     const m = new Date().getMonth();
     add('crop', 'info', 'Crop management this month', 'এ মাসের ফসল ব্যবস্থাপনা', MONTH_TIPS[m][0], MONTH_TIPS[m][1]);
     return out;
@@ -465,7 +291,6 @@ function mountModule2({ app, db, auth, allow, fail }) {
     res.json({ location: loc.name, ...w, advice: buildAdvice(w.current, w.daily) });
   }));
 
-  /* ───────────────────────── 2. IoT MONITORING ───────────────────────── */
   const METRICS = { soil_moisture: [0, 100], soil_temp: [-10, 70], soil_ph: [0, 14], air_temp: [-20, 60], humidity: [0, 100], light_lux: [0, 200000] };
 
   function evaluate(r) {
@@ -531,7 +356,6 @@ function mountModule2({ app, db, auth, allow, fail }) {
     res.json({ device: await deviceView(req.device), readings: rows });
   }));
 
-  // Period report: its own aggregates, chart series, analysis and recommendations for 24h / 3d / 7d.
   app.get('/api/iot/devices/:id/report', auth, allow('farmer', 'admin'), wrap(ownDevice), wrap(async (req, res) => {
     const period = PERIODS[req.query.period] ? req.query.period : '24h', P = PERIODS[period], id = req.device.id;
     const keys = Object.keys(METRICS);
@@ -562,7 +386,6 @@ function mountModule2({ app, db, auth, allow, fail }) {
     res.json({ ...analyzePeriod(period, { n: Number(row.n || 0), m, shares: { dry: num2(row.dry), wet: num2(row.wet), humid: num2(row.humid), hot: num2(row.hot) }, daily }), series, generated_at: new Date().toISOString() });
   }));
 
-  // Demo helper: creates a realistic reading so the dashboard can be shown without hardware.
   app.post('/api/iot/devices/:id/simulate', auth, allow('farmer'), wrap(ownDevice), wrap(async (req, res) => {
     const prev = await db.get(LATEST, [req.device.id]);
     const drift = (p, base, spread, mn, mx) => Math.min(mx, Math.max(mn, (p != null ? Number(p) : base) + (Math.random() - 0.5) * spread));
@@ -575,7 +398,6 @@ function mountModule2({ app, db, auth, allow, fail }) {
     res.json(await deviceView(await db.get('SELECT * FROM iot_devices WHERE id=?', [req.device.id])));
   }));
 
-  // Public ingest endpoint for ESP32 / Arduino / Raspberry Pi. Auth = device key.
   app.post('/api/iot/ingest', rateLimit({ windowMs: 60 * 1000, limit: 300, message: { error: 'Too many requests.' } }), wrap(async (req, res) => {
     const key = String(req.headers['x-device-key'] || req.body?.device_key || '');
     if (!/^[a-f0-9]{32}$/.test(key)) return fail(res, 401, 'Missing or invalid device key.');
@@ -586,7 +408,6 @@ function mountModule2({ app, db, auth, allow, fail }) {
     res.status(201).json({ ok: true, id });
   }));
 
-  /* ───────────────────────── 3. AI DISEASE DETECTION ───────────────────────── */
   const UPLOAD_DIR = path.join(__dirname, 'uploads', 'disease');
   fs.mkdirSync(UPLOAD_DIR, { recursive: true });
   app.use('/api/uploads', express.static(path.join(__dirname, 'uploads'), { index: false, dotfiles: 'deny', maxAge: '7d' }));
@@ -595,7 +416,7 @@ function mountModule2({ app, db, auth, allow, fail }) {
   function ruleEngine({ crop, symptoms, sensor, colors, hasImage }) {
     const S = {}; (symptoms || []).filter((s) => SYMPTOMS.includes(s)).forEach((s) => (S[s] = 1));
     const explicit = Object.keys(S).length;
-    // Weak signals inferred from the photo's colour profile (basic screening only)
+
     if (colors) {
       if (colors.yellow > 0.12 && !S.yellowing) S.yellowing = 0.6;
       if (colors.brown > 0.08 && !S.brown_spots) S.brown_spots = 0.6;
@@ -707,7 +528,6 @@ function mountModule2({ app, db, auth, allow, fail }) {
 
   app.get('/api/disease/meta', auth, (req, res) => res.json({ symptoms: SYMPTOMS, aiVision: !!process.env.ANTHROPIC_API_KEY }));
 
-  /* ───────────────────────── 4. EXPERT ADVISORY ───────────────────────── */
   const CATS = ['crop', 'irrigation', 'fertilizer', 'pest', 'disease', 'harvest', 'market', 'farm'];
   const REQ = `SELECT q.*, f.name AS farmer_name, f.district AS farmer_district, e.name AS expert_name
                FROM advisory_requests q JOIN users f ON f.id=q.farmer_id LEFT JOIN users e ON e.id=q.expert_id`;
@@ -767,8 +587,6 @@ function mountModule2({ app, db, auth, allow, fail }) {
     await db.run('DELETE FROM advisory_tips WHERE id=?', [t.id]); res.json({ ok: true });
   }));
 
-
-  /* ───────────────────────── 5. WATER PUMPS (QR registry from the Water_Pump dataset) ───────────────────────── */
   const normCode = (c) => String(c || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
   const logPump = (id, event, detail) => db.run('INSERT INTO pump_events(pump_id,event,detail) VALUES(?,?,?)', [id, event, String(detail || '').slice(0, 200)]);
 
@@ -779,7 +597,6 @@ function mountModule2({ app, db, auth, allow, fail }) {
       const d = w.daily; return (d[0].rain || 0) + (d[1]?.rain || 0) >= 8 || Math.max(d[0].prob, d[1]?.prob || 0) >= 80;
     } catch { return false; }
   }
-  // Auto mode: dry soil + no rain coming -> ON; wet enough (or rain coming) -> OFF.
   async function evalPump(p) {
     if (p.mode !== 'auto' || !p.device_id) return p;
     const r = await db.get(LATEST, [p.device_id]);
@@ -878,7 +695,6 @@ function mountModule2({ app, db, auth, allow, fail }) {
     res.json({ state: p.desired_state, mode: p.mode });
   }));
 
-  /* ───────────────────────── 6. ROLE DASHBOARDS ───────────────────────── */
   const count = async (sql, args = []) => Number((await db.get(sql, args))?.n || 0);
 
   app.get('/api/dashboard', auth, wrap(async (req, res) => {
@@ -934,7 +750,6 @@ function mountModule2({ app, db, auth, allow, fail }) {
   }));
 }
 
-// ───────────── Standalone mode (node server.jsx) ─────────────
 async function standalone() {
   require('dotenv').config({ path: path.join(__dirname, '.env') });
   const mysql = require('mysql2/promise'); const cors = require('cors'); const jwt = require('jsonwebtoken');
