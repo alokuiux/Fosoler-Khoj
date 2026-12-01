@@ -1,12 +1,9 @@
-// Advisory.jsx — Module 2 · Expert advisory (questions, answers, tips) and AI crop-disease detection (Zim / Alok)
-// Routes: /api/advisory/* and /api/disease/*. Tables: advisory_requests, advisory_tips, disease_reports. Set ANTHROPIC_API_KEY in backend/.env for AI photo analysis.
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { express, db, fail, auth, allow, wrap } = require('./common.js');
 const { LATEST } = require('./IoTMonitoring.js');
 
-// ───────────── Prompts ─────────────
 const PROMPTS = {
   diseaseVision: ({ crop, symptoms, sensor }) => `You are a crop pathologist helping a Bangladeshi farmer. Crop: ${crop || 'unknown'}. Reported symptoms: ${(symptoms || []).join(', ') || 'none'}. Sensor data: ${JSON.stringify(sensor || {})}.
 Analyse the photo and reply with ONLY JSON (no markdown) in this shape:
@@ -66,66 +63,11 @@ const DISEASES = [
     prevent: ['Add compost and follow a soil-test based fertiliser plan.', 'কম্পোস্ট দিন ও মাটি পরীক্ষা অনুযায়ী সার দিন।'] },
 ];
 
-const T = 'ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
-const tables = [
-  `CREATE TABLE IF NOT EXISTS disease_reports (
-    id INT UNSIGNED NOT NULL AUTO_INCREMENT,
-    user_id INT UNSIGNED NOT NULL,
-    crop VARCHAR(120) NOT NULL,
-    image_path VARCHAR(255) NULL,
-    symptoms TEXT NULL,
-    sensor_data TEXT NULL,
-    engine VARCHAR(30) NOT NULL DEFAULT 'rules',
-    top_disease VARCHAR(160) NULL,
-    confidence INT NULL,
-    result MEDIUMTEXT NOT NULL,
-    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (id),
-    INDEX idx_reports_user (user_id),
-    CONSTRAINT fk_reports_user FOREIGN KEY (user_id) REFERENCES users(id)
-      ON UPDATE CASCADE ON DELETE CASCADE
-  ) ${T}`,
-
-  `CREATE TABLE IF NOT EXISTS advisory_requests (
-    id INT UNSIGNED NOT NULL AUTO_INCREMENT,
-    farmer_id INT UNSIGNED NOT NULL,
-    crop VARCHAR(120) NOT NULL,
-    category VARCHAR(40) NOT NULL DEFAULT 'crop',
-    question TEXT NOT NULL,
-    status ENUM('open','answered') NOT NULL DEFAULT 'open',
-    answer TEXT NULL,
-    expert_id INT UNSIGNED NULL,
-    answered_at TIMESTAMP NULL DEFAULT NULL,
-    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (id),
-    INDEX idx_adv_req_farmer (farmer_id),
-    INDEX idx_adv_req_status (status),
-    CONSTRAINT fk_adv_req_farmer FOREIGN KEY (farmer_id) REFERENCES users(id)
-      ON UPDATE CASCADE ON DELETE CASCADE,
-    CONSTRAINT fk_adv_req_expert FOREIGN KEY (expert_id) REFERENCES users(id)
-      ON UPDATE CASCADE ON DELETE SET NULL
-  ) ${T}`,
-
-  `CREATE TABLE IF NOT EXISTS advisory_tips (
-    id INT UNSIGNED NOT NULL AUTO_INCREMENT,
-    expert_id INT UNSIGNED NOT NULL,
-    title VARCHAR(200) NOT NULL,
-    crop VARCHAR(120) NULL,
-    category VARCHAR(40) NOT NULL DEFAULT 'crop',
-    body TEXT NOT NULL,
-    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (id),
-    INDEX idx_adv_tips_expert (expert_id),
-    CONSTRAINT fk_adv_tips_expert FOREIGN KEY (expert_id) REFERENCES users(id)
-      ON UPDATE CASCADE ON DELETE CASCADE
-  ) ${T}`,
-];
 
 const REQ = `SELECT q.*, f.name AS farmer_name, f.district AS farmer_district, e.name AS expert_name
              FROM advisory_requests q JOIN users f ON f.id=q.farmer_id LEFT JOIN users e ON e.id=q.expert_id`;
 
 module.exports = function mountAdvisory(app) {
-  /* ───────────────────────── 3. AI DISEASE DETECTION ───────────────────────── */
   const UPLOAD_DIR = path.join(__dirname, '..', 'uploads', 'disease');
   fs.mkdirSync(UPLOAD_DIR, { recursive: true });
   app.use('/api/uploads', express.static(path.join(__dirname, '..', 'uploads'), { index: false, dotfiles: 'deny', maxAge: '7d' }));
@@ -134,7 +76,6 @@ module.exports = function mountAdvisory(app) {
   function ruleEngine({ crop, symptoms, sensor, colors, hasImage }) {
     const S = {}; (symptoms || []).filter((s) => SYMPTOMS.includes(s)).forEach((s) => (S[s] = 1));
     const explicit = Object.keys(S).length;
-    // Weak signals inferred from the photo's colour profile (basic screening only)
     if (colors) {
       if (colors.yellow > 0.12 && !S.yellowing) S.yellowing = 0.6;
       if (colors.brown > 0.08 && !S.brown_spots) S.brown_spots = 0.6;
@@ -246,7 +187,6 @@ module.exports = function mountAdvisory(app) {
 
   app.get('/api/disease/meta', auth, (req, res) => res.json({ symptoms: SYMPTOMS, aiVision: !!process.env.ANTHROPIC_API_KEY }));
 
-  /* ───────────────────────── 4. EXPERT ADVISORY ───────────────────────── */
   const CATS = ['crop', 'irrigation', 'fertilizer', 'pest', 'disease', 'harvest', 'market', 'farm'];
 
   app.get('/api/advisory/requests', auth, allow('farmer', 'expert', 'admin'), wrap(async (req, res) => {
