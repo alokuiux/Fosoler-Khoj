@@ -1,76 +1,9 @@
-// InputStore.jsx — Module 3 · Agricultural input store: browse and buy seeds, fertilizer, pesticides, tools (Snigdha)
-// Suppliers list products; farmers, buyers and NGOs browse, order and track. Same order flow as crop orders:
-// stock is reserved when the supplier ACCEPTS an order and returned if an accepted order is cancelled.
-// Routes: /api/inputs (catalog), /api/input-orders (ordering and tracking)
 const { fail, db, auth, allow } = require('./common.js');
-
-const T = 'ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
-const tables = [
-  `CREATE TABLE IF NOT EXISTS input_products (
-    id INT UNSIGNED NOT NULL AUTO_INCREMENT,
-    supplier_id INT UNSIGNED NOT NULL,
-    name VARCHAR(160) NOT NULL,
-    category VARCHAR(30) NOT NULL DEFAULT 'other',
-    brand VARCHAR(120) NULL,
-    description VARCHAR(600) NULL,
-    price DECIMAL(14,2) NOT NULL,
-    unit VARCHAR(30) NOT NULL DEFAULT 'kg',
-    stock DECIMAL(14,2) NOT NULL DEFAULT 0,
-    location VARCHAR(200) NULL,
-    status ENUM('active','hidden') NOT NULL DEFAULT 'active',
-    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    PRIMARY KEY (id),
-    INDEX idx_inputs_supplier (supplier_id),
-    INDEX idx_inputs_category (category),
-    CONSTRAINT fk_inputs_supplier FOREIGN KEY (supplier_id) REFERENCES users(id) ON UPDATE CASCADE ON DELETE CASCADE
-  ) ${T}`,
-
-  `CREATE TABLE IF NOT EXISTS input_orders (
-    id INT UNSIGNED NOT NULL AUTO_INCREMENT,
-    product_id INT UNSIGNED NULL,
-    buyer_id INT UNSIGNED NOT NULL,
-    supplier_id INT UNSIGNED NOT NULL,
-    product_name VARCHAR(160) NOT NULL,
-    category VARCHAR(30) NOT NULL DEFAULT 'other',
-    unit VARCHAR(30) NOT NULL DEFAULT 'kg',
-    price DECIMAL(14,2) NOT NULL,
-    quantity DECIMAL(14,2) NOT NULL,
-    total DECIMAL(16,2) NOT NULL,
-    delivery_method ENUM('pickup','delivery') NOT NULL DEFAULT 'delivery',
-    delivery_address VARCHAR(300) NULL,
-    payment_method ENUM('cash','bkash','nagad') NOT NULL DEFAULT 'cash',
-    note VARCHAR(500) NULL,
-    status ENUM('pending','accepted','shipped','delivered','rejected','cancelled') NOT NULL DEFAULT 'pending',
-    reason VARCHAR(300) NULL,
-    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    PRIMARY KEY (id),
-    INDEX idx_input_orders_buyer (buyer_id),
-    INDEX idx_input_orders_supplier (supplier_id),
-    INDEX idx_input_orders_status (status),
-    CONSTRAINT fk_input_orders_product FOREIGN KEY (product_id) REFERENCES input_products(id) ON UPDATE CASCADE ON DELETE SET NULL,
-    CONSTRAINT fk_input_orders_buyer FOREIGN KEY (buyer_id) REFERENCES users(id) ON UPDATE CASCADE ON DELETE CASCADE,
-    CONSTRAINT fk_input_orders_supplier FOREIGN KEY (supplier_id) REFERENCES users(id) ON UPDATE CASCADE ON DELETE CASCADE
-  ) ${T}`,
-
-  `CREATE TABLE IF NOT EXISTS input_order_events (
-    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-    order_id INT UNSIGNED NOT NULL,
-    status VARCHAR(20) NOT NULL,
-    actor_id INT UNSIGNED NULL,
-    note VARCHAR(300) NULL,
-    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (id),
-    INDEX idx_input_order_events (order_id, id),
-    CONSTRAINT fk_input_order_events_order FOREIGN KEY (order_id) REFERENCES input_orders(id) ON UPDATE CASCADE ON DELETE CASCADE
-  ) ${T}`,
-];
 
 const INPUT_CATEGORIES = ['seed', 'fertilizer', 'pesticide', 'tool', 'irrigation', 'feed', 'other'];
 const STATUSES = ['pending', 'accepted', 'shipped', 'delivered', 'rejected', 'cancelled'];
 const BUYER_ROLES = ['farmer', 'buyer', 'ngo'];
-const RULES = { // who may move an order from one status to another
+const RULES = {
   supplier: { pending: ['accepted', 'rejected'], accepted: ['shipped', 'cancelled'], shipped: ['delivered'] },
   buyer: { pending: ['cancelled'], accepted: ['cancelled'], shipped: ['delivered'] },
 };
@@ -94,7 +27,6 @@ const productValues = (b) => [(b.name || '').trim().slice(0, 160), b.category, (
   Number(b.price), (b.unit || '').trim().slice(0, 30), Number(b.stock), (b.location || '').trim().slice(0, 200) || null];
 
 module.exports = function mountInputStore(app) {
-  /* ─────────── catalog ─────────── */
   app.get('/api/inputs', auth, async (req, res) => {
     try {
       const where = [], args = [];
@@ -139,7 +71,6 @@ module.exports = function mountInputStore(app) {
     } catch (e) { console.error(e); fail(res, 500, 'Could not delete the product.'); }
   });
 
-  /* ─────────── orders ─────────── */
   app.post('/api/input-orders', auth, allow(...BUYER_ROLES), async (req, res) => {
     try {
       const b = req.body || {};
