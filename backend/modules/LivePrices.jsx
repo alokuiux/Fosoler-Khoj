@@ -1,35 +1,5 @@
-// LivePrices.jsx — Real-time market prices (additive to the Market Prices module; nothing in MarketPrices.jsx is changed).
-//
-//  • 10 major agricultural markets + 5 super shops, 8 products, three price levels (Farmer Direct / Wholesale / Retail).
-//  • LIVE data comes from an external price provider that YOU configure in backend/.env (LIVE_PRICES_URL, LIVE_PRICES_API_KEY).
-//    The key stays on the server; the browser only ever talks to /api/prices/live.
-//  • When the provider is not configured, is down, or sends nothing usable, the latest Admin-updated (verified) prices are shown instead.
-//    Every row says where it came from (live / admin / sample) and the exact date and time it was last updated.
-//
-// Routes: GET  /api/prices/live[?refresh=1]      any logged-in user
-//         POST /api/prices/live/verified         admin only — publish verified prices (single object or { updates: [...] })
 const { fail, db, auth, allow, wrap } = require('./common.js');
 
-const T = 'ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
-const tables = [
-  `CREATE TABLE IF NOT EXISTS live_price_updates (
-    id INT UNSIGNED NOT NULL AUTO_INCREMENT,
-    outlet_key VARCHAR(40) NOT NULL,
-    product VARCHAR(80) NOT NULL,
-    unit VARCHAR(20) NOT NULL DEFAULT 'kg',
-    farmer_price DECIMAL(12,2) NULL,
-    wholesale_price DECIMAL(12,2) NULL,
-    retail_price DECIMAL(12,2) NULL,
-    source VARCHAR(20) NOT NULL DEFAULT 'admin',
-    updated_by INT UNSIGNED NULL,
-    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (id),
-    INDEX idx_lpu_outlet_product (outlet_key, product, updated_at),
-    CONSTRAINT fk_lpu_user FOREIGN KEY (updated_by) REFERENCES users(id) ON UPDATE CASCADE ON DELETE SET NULL
-  ) ${T}`,
-];
-
-/* ───────── catalogue ───────── */
 const MARKETS = [
   { key: 'karwan', type: 'market', name: { en: 'Karwan Bazar', bn: 'কারওয়ান বাজার' }, area: { en: 'Tejgaon', bn: 'তেজগাঁও' }, district: { en: 'Dhaka', bn: 'ঢাকা' }, factor: 1.0 },
   { key: 'shyam', type: 'market', name: { en: 'Shyambazar', bn: 'শ্যামবাজার' }, area: { en: 'Sutrapur (Old Dhaka)', bn: 'সূত্রাপুর (পুরান ঢাকা)' }, district: { en: 'Dhaka', bn: 'ঢাকা' }, factor: 0.98 },
@@ -50,7 +20,7 @@ const SHOPS = [
   { key: 'princebazar', type: 'shop', name: { en: 'Prince Bazar', bn: 'প্রিন্স বাজার' }, area: { en: 'Dhaka outlets', bn: 'ঢাকার আউটলেট' }, district: { en: 'Dhaka', bn: 'ঢাকা' }, factor: 0.99 },
 ];
 const OUTLETS = [...MARKETS, ...SHOPS];
-// base = typical wholesale price (BDT per kg); the same crops the Market Prices page already tracks
+
 const PRODUCTS = [
   { key: 'rice', name: { en: 'Rice', bn: 'চাল' }, unit: 'kg', base: 54 }, { key: 'wheat', name: { en: 'Wheat', bn: 'গম' }, unit: 'kg', base: 46 },
   { key: 'potato', name: { en: 'Potato', bn: 'আলু' }, unit: 'kg', base: 32 }, { key: 'onion', name: { en: 'Onion', bn: 'পেঁয়াজ' }, unit: 'kg', base: 62 },
@@ -66,7 +36,6 @@ const r2 = (x) => Math.round(Number(x) * 100) / 100;
 const price = (v) => { const n = Number(v); return v !== '' && v != null && Number.isFinite(n) && n > 0 && n <= 10000000 ? r2(n) : null; };
 const iso = (d) => (d ? new Date(d).toISOString() : null);
 
-/* ───────── baseline (sample) prices: used only until an admin publishes verified ones ───────── */
 function baseline(outlet, product) {
   const wholesale = product.base * outlet.factor;
   return outlet.type === 'shop' ? { farmer: null, wholesale: null, retail: r2(wholesale * 1.24) } : { farmer: r2(wholesale * 0.86), wholesale: r2(wholesale), retail: r2(wholesale * 1.14) };
@@ -82,8 +51,8 @@ function sampleRows(now = Date.now()) {
   return rows;
 }
 const COLS = 'INSERT INTO live_price_updates(outlet_key,product,unit,farmer_price,wholesale_price,retail_price,source,updated_by,updated_at)';
-const INSERT = COLS + ' VALUES ?'; // for pool.query (seed)
-const INSERT_ONE = COLS + ' VALUES (?,?,?,?,?,?,?,?,?)'; // for db.run
+const INSERT = COLS + ' VALUES ?';
+const INSERT_ONE = COLS + ' VALUES (?,?,?,?,?,?,?,?,?)';
 async function seed(pool) {
   const [r] = await pool.query('SELECT COUNT(*) AS n FROM live_price_updates');
   if (Number(r[0]?.n || 0) > 0) return;
@@ -92,7 +61,6 @@ async function seed(pool) {
   console.log(`Seeded ${rows.length} sample real-time-price records (replace them from Market Prices → Real-Time Prices → Update verified prices)`);
 }
 
-/* ───────── live provider (server side only) ───────── */
 const cfg = () => ({
   url: (process.env.LIVE_PRICES_URL || '').trim(),
   key: (process.env.LIVE_PRICES_API_KEY || '').trim(),
@@ -102,7 +70,6 @@ const cfg = () => ({
   maxAgeMs: (Number(process.env.LIVE_PRICES_MAX_AGE_HOURS) || 72) * 3600e3,
 });
 
-/* Turns the provider JSON into Map("outletKey|productKey" → record). Throws when nothing usable is inside. */
 function parseLive(json, now = Date.now(), maxAgeMs = 72 * 3600e3) {
   const list = Array.isArray(json) ? json : json && json.prices;
   if (!Array.isArray(list)) throw new Error('unexpected live response');
@@ -131,7 +98,7 @@ async function getLive({ force = false, now = Date.now() } = {}) {
   const c = cfg();
   if (!c.url) return { configured: false, ok: false, map: null, error: null, fetchedAt: null };
   const age = now - cache.at;
-  const ttl = cache.ok ? c.cacheMs : Math.min(c.cacheMs, 15000); // a failure is remembered briefly so a dead provider is not hammered
+  const ttl = cache.ok ? c.cacheMs : Math.min(c.cacheMs, 15000);
   if (cache.at && (force ? age < 5000 : age < ttl)) return { configured: true, ...cache, cached: true };
   const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), c.timeout);
   try {
@@ -148,10 +115,8 @@ async function getLive({ force = false, now = Date.now() } = {}) {
   return { configured: true, ...cache, cached: false };
 }
 
-/* ───────── merge live + verified into what the page shows ───────── */
 const change = (cur, prev) => (cur == null || prev == null ? null : { abs: r2(cur - prev), pct: prev ? r2(((cur - prev) / prev) * 100) : null });
 
-// verified: Map("outletKey|productKey" → [latest, previous]) of { prices, updated_at, source }; live: Map or null
 function buildView(verified, live) {
   let liveRows = 0, total = 0, latest = '';
   const build = (o) => ({
