@@ -1,5 +1,3 @@
-// Registration.jsx — Module 1 · Registration & secure login (Snigdha)
-// Routes: POST /api/auth/register, POST /api/auth/login
 const { bcrypt, rateLimit, db, ROLES, fail, publicUser, sign, phoneOk, passOk } = require('./common.js');
 
 module.exports = function mountRegistration(app) {
@@ -20,7 +18,7 @@ app.post('/api/auth/register', async (req, res) => {
       'INSERT INTO users(name,email,phone,password_hash,role) VALUES(?,?,?,?,?)',
       [name.trim(), normalizedEmail, phone, bcrypt.hashSync(password, 10), role]
     );
-    // Organizations (NGO / bank / agricultural support) also get an organization profile, which an admin can later verify.
+
     if (role === 'ngo') {
       const org = (organization || '').trim() || name.trim();
       const kind = ['ngo', 'bank', 'agri_support', 'other'].includes(org_type) ? org_type : 'ngo';
