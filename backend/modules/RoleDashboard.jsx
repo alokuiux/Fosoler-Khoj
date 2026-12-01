@@ -1,12 +1,9 @@
-// RoleDashboard.jsx — Module 1 · Role dashboards for farmer, buyer, expert, supplier, NGO and admin (Zim)
-// Routes: GET /api/dashboard, GET /api/admin/stats, GET/PATCH /api/admin/users.
 const { db, fail, publicUser, auth, allow, wrap } = require('./common.js');
 const { deviceView } = require('./IoTMonitoring.js');
 const { REQ } = require('./Advisory.js');
 
 module.exports = function mountRoleDashboard(app) {
 app.get('/api/admin/stats', auth, allow('admin'), async (req, res) => {
-  // mysql2 returns an object for SELECT ... AS n
   const c = async (sql) => {
     const row = await db.get(sql);
     return Number(row?.n || 0);
@@ -93,7 +90,7 @@ app.patch('/api/admin/users/:id', auth, allow('admin'), async (req, res) => {
         verified: Number((await db.get('SELECT verified FROM ngo_profiles WHERE user_id=?', [u.id]))?.verified || 0)
       });
     }
-    // admin
+    
     return res.json({ role,
       users: await count("SELECT COUNT(*) AS n FROM users WHERE role!='admin'"),
       byRole: await db.all("SELECT role, COUNT(*) AS n FROM users WHERE role!='admin' GROUP BY role"),
