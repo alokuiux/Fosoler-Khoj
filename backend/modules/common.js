@@ -1,4 +1,3 @@
-// common.js — shared by every backend module: Express/JWT helpers, database handle, auth + role guards.
 require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
@@ -8,7 +7,7 @@ const rateLimit = require('express-rate-limit');
 const db = require('../db');
 
 const SECRET = process.env.JWT_SECRET || 'change-this-secret';
-const ROLES = ['farmer', 'buyer', 'expert', 'supplier', 'ngo']; // 'admin' accounts are never self-registered
+const ROLES = ['farmer', 'buyer', 'expert', 'supplier', 'ngo'];
 const fail = (res, code, msg) => res.status(code).json({ error: msg });
 const publicUser = (u) => {
   if (!u) return u;
