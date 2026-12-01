@@ -1,30 +1,4 @@
-// MarketPrices.jsx — Module 3 · Latest crop and market prices for transparent pricing, selling and buying (Zim)
-// Admins and experts publish market price records; every logged-in user can read prices, trends and history.
-// Also summarises the prices farmers are asking on Fosoler Khoj itself (from the existing `listings` table, read-only).
-// Routes: GET /api/prices/latest, /history, /compare (location-wise), /manage, /listings, /crops
-//         POST /api/prices, PUT /api/prices/:id, DELETE /api/prices/:id (admin: any record, expert: own records), POST/DELETE /api/prices/sample (admin)
 const { fail, db, auth, allow } = require('./common.js');
-
-const T = 'ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
-const tables = [
-  `CREATE TABLE IF NOT EXISTS market_prices (
-    id INT UNSIGNED NOT NULL AUTO_INCREMENT,
-    crop_name VARCHAR(120) NOT NULL,
-    market_name VARCHAR(160) NOT NULL,
-    district VARCHAR(80) NULL,
-    price DECIMAL(12,2) NOT NULL,
-    available_quantity DECIMAL(14,2) NOT NULL DEFAULT 0,
-    unit VARCHAR(20) NOT NULL DEFAULT 'kg',
-    price_date DATE NOT NULL,
-    source VARCHAR(120) NULL,
-    created_by INT UNSIGNED NULL,
-    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (id),
-    INDEX idx_prices_crop_date (crop_name, price_date),
-    INDEX idx_prices_date (price_date),
-    CONSTRAINT fk_prices_user FOREIGN KEY (created_by) REFERENCES users(id) ON UPDATE CASCADE ON DELETE SET NULL
-  ) ${T}`,
-];
 
 const UNITS = ['kg', 'maund', 'piece', 'dozen', 'liter'];
 const DEMO_QUANTITY = { Rice: 1240, Wheat: 760, Potato: 1880, Onion: 940, Tomato: 680, Brinjal: 520, 'Green chilli': 310, Mustard: 430 };
@@ -48,8 +22,6 @@ function sampleRows(adminId) {
   return out;
 }
 
-
-/* Shared validation for add + edit. Returns { error } or { values }. */
 async function readPrice(b) {
   b = b || {};
   const crop = (b.crop_name || '').trim(), market = (b.market_name || '').trim(), price = Number(b.price), quantity = Number(b.available_quantity || 0);
@@ -65,11 +37,10 @@ async function readPrice(b) {
   return { values: [crop.slice(0, 120), market.slice(0, 160), (b.district || '').trim().slice(0, 80) || null, price, quantity, unit, date, (b.source || '').trim().slice(0, 120) || null] };
 }
 const RECORD = "SELECT m.id, m.crop_name, m.market_name, m.district, m.price, m.available_quantity, m.unit, DATE_FORMAT(m.price_date,'%Y-%m-%d') AS price_date, m.source, m.created_by, u.name AS created_by_name, m.created_at FROM market_prices m LEFT JOIN users u ON u.id=m.created_by";
-/* Admin may change any record; an expert only the ones they published. */
+
 const canChange = (user, rec) => user.role === 'admin' || (user.role === 'expert' && rec.created_by === user.id);
 
 module.exports = function mountMarketPrices(app) {
-  /* Latest price per crop+market (with change versus the previous record) and a per-crop roll-up. */
   app.get('/api/prices/latest', auth, async (req, res) => {
     try {
       const where = ['price_date >= (CURDATE() - INTERVAL 90 DAY)'], args = [];
@@ -78,7 +49,7 @@ module.exports = function mountMarketPrices(app) {
       if ((req.query.district || '').trim()) { where.push('district=?'); args.push(req.query.district.trim()); }
       const rows = await db.all(`SELECT id, crop_name, market_name, district, price, available_quantity, unit, DATE_FORMAT(price_date,'%Y-%m-%d') AS price_date, source
                                  FROM market_prices WHERE ${where.join(' AND ')} ORDER BY price_date DESC, id DESC LIMIT 5000`, args);
-      const seen = new Map(); // key -> [latest, previous]
+      const seen = new Map();
       for (const r of rows) {
         const k = r.crop_name.toLowerCase() + '|' + r.market_name.toLowerCase();
         const a = seen.get(k) || []; if (a.length < 2) { a.push(r); seen.set(k, a); }
@@ -110,7 +81,6 @@ module.exports = function mountMarketPrices(app) {
     } catch (e) { console.error(e); fail(res, 500, 'Could not load the price history.'); }
   });
 
-  /* What farmers are asking on Fosoler Khoj (read-only view of the existing listings). */
   app.get('/api/prices/listings', auth, async (req, res) => {
     try {
       res.json(await db.all("SELECT crop_name, COUNT(*) AS listings, AVG(price) AS avg, MIN(price) AS min, MAX(price) AS max, MAX(unit) AS unit FROM listings WHERE status='available' GROUP BY crop_name ORDER BY listings DESC, crop_name LIMIT 30")
@@ -157,7 +127,6 @@ module.exports = function mountMarketPrices(app) {
     } catch (e) { console.error(e); fail(res, 500, 'Could not compare the prices.'); }
   });
 
-  /* Record list for price management: admins see everything, experts see everything but can only change their own. */
   app.get('/api/prices/manage', auth, allow('admin', 'expert'), async (req, res) => {
     try {
       const where = [], args = [];
