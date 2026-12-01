@@ -1,106 +1,11 @@
-// IoTMonitoring.jsx — Module 2 · IoT devices, sensor data, 24h/3d/7d reports, alerts and water pumps (Snigdha)
-// Routes: /api/iot/* (devices, readings, report, simulate, ingest) and /api/pumps/*. Tables: iot_devices, sensor_readings, water_pumps, pump_events.
 const crypto = require('crypto');
 const { rateLimit, db, fail, auth, allow, num, wrap } = require('./common.js');
 const { fetchWeather, resolveLocation } = require('./Weather.js');
 
-// ───────────── Water_Pump dataset: 100 pump QR codes (decoded from the images) ─────────────
-const PUMP_CODES = [
-  'NWAAALRZFYMC3', 'NWAAALRZFYML2', 'NWAAALRZFYMU5', 'NWAAALRZFYM44', 'NWAAALRZFYLC7', 'NWAAALRZFYLL6',
-  'NWAAALRZFYLU9', 'NWAAALRZFYL48', 'NWAAALRZFYKCT', 'NWAAALRZFYKLS', 'NWAAALRZFYKUV', 'NWAAALRZFYK4U',
-  'NWAAALRZFYJCX', 'NWAAALRZFYJLW', 'NWAAALRZFYJUZ', 'NWAAALRZFYJ4Y', 'NWAAALRZFYRCK', 'NWAAALRZFYRLJ',
-  'NWAAALRZFYRUM', 'NWAAALRZFYR4L', 'NWAAALRZFYQCP', 'NWAAALRZFYQLN', 'NWAAALRZFYQUR', 'NWAAALRZFYQ4Q',
-  'NWAAALRZFYPCB', 'NWAAALRZFYPLA', 'NWAAALRZFYPUD', 'NWAAALRZFYP4C', 'NWAAALRZFYNCF', 'NWAAALRZFYNLE',
-  'NWAAALRZFYNUH', 'NWAAALRZFYN4G', 'NWAAALRZFYDD3', 'NWAAALRZFYDM2', 'NWAAALRZFYDV5', 'NWAAALRZFYD54',
-  'NWAAALRZFYCD7', 'NWAAALRZFYCM6', 'NWAAALRZFYCV9', 'NWAAALRZFYC58', 'NWAAALRZFYBDT', 'NWAAALRZFYBMS',
-  'NWAAALRZFYBVV', 'NWAAALRZFYB5U', 'NWAAALRZFYADX', 'NWAAALRZFYAMW', 'NWAAALRZFYAVZ', 'NWAAALRZFYA5Y',
-  'NWAAALRZFYHDK', 'NWAAALRZFYHMJ', 'NWAAALRX3YHXQ', 'NWAAALRX3YH7R', 'NWAAALRX3YGFJ', 'NWAAALRX3YGPK',
-  'NWAAALRX3YGXL', 'NWAAALRX3YG7M', 'NWAAALRX3YFFE', 'NWAAALRX3YFPF', 'NWAAALRX3YFXG', 'NWAAALRX3YF7H',
-  'NWAAALRX3YEFA', 'NWAAALRX3YEPB', 'NWAAALRX3YEXC', 'NWAAALRX3YE7D', 'NWAAALRX3Y5G6', 'NWAAALRX3Y5Q7',
-  'NWAAALRX3Y5Y8', 'NWAAALRX3Y589', 'NWAAALRX3Y4G2', 'NWAAALRX3Y4Q3', 'NWAAALRX3Y4Y4', 'NWAAALRX3Y485',
-  'NWAAALRX3Y3GW', 'NWAAALRX3Y3QX', 'NWAAALRX3Y3YY', 'NWAAALRX3Y38Z', 'NWAAALRX3Y2GS', 'NWAAALRX3Y2QT',
-  'NWAAALRX3Y2YU', 'NWAAALRX3Y28V', 'NWAAALRX3Y9GN', 'NWAAALRX3Y9QP', 'NWAAALRX3Y9YQ', 'NWAAALRX3Y98R',
-  'NWAAALRX3Y8GJ', 'NWAAALRX3Y8QK', 'NWAAALRX3Y8YL', 'NWAAALRX3Y88M', 'NWAAALRX3Y7GE', 'NWAAALRX3Y7QF',
-  'NWAAALRX3Y7YG', 'NWAAALRX3Y78H', 'NWAAALRX3Y6GA', 'NWAAALRX3Y6QB', 'NWAAALRX3Y6YC', 'NWAAALRX3Y68D',
-  'NWAAALRX3YVH6', 'NWAAALRX3YVR7', 'NWAAALRX3YVZ8', 'NWAAALRX3YV99',
-];
-
-const T = 'ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
-const tables = [
-  `CREATE TABLE IF NOT EXISTS iot_devices (
-    id INT UNSIGNED NOT NULL AUTO_INCREMENT,
-    farmer_id INT UNSIGNED NOT NULL,
-    name VARCHAR(120) NOT NULL,
-    field_name VARCHAR(160),
-    device_key VARCHAR(64) NOT NULL UNIQUE,
-    last_seen TIMESTAMP NULL DEFAULT NULL,
-    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (id),
-    INDEX idx_iot_devices_farmer (farmer_id),
-    CONSTRAINT fk_iot_devices_farmer FOREIGN KEY (farmer_id) REFERENCES users(id)
-      ON UPDATE CASCADE ON DELETE CASCADE
-  ) ${T}`,
-
-  `CREATE TABLE IF NOT EXISTS sensor_readings (
-    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-    device_id INT UNSIGNED NOT NULL,
-    soil_moisture DECIMAL(5,2) NULL,
-    soil_temp DECIMAL(5,2) NULL,
-    soil_ph DECIMAL(4,2) NULL,
-    air_temp DECIMAL(5,2) NULL,
-    humidity DECIMAL(5,2) NULL,
-    light_lux INT NULL,
-    recorded_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (id),
-    INDEX idx_readings_device_time (device_id, recorded_at),
-    CONSTRAINT fk_readings_device FOREIGN KEY (device_id) REFERENCES iot_devices(id)
-      ON UPDATE CASCADE ON DELETE CASCADE
-  ) ${T}`,
-
-  `CREATE TABLE IF NOT EXISTS water_pumps (
-    id INT UNSIGNED NOT NULL AUTO_INCREMENT,
-    pump_code VARCHAR(20) NOT NULL UNIQUE,
-    farmer_id INT UNSIGNED NULL,
-    name VARCHAR(120) NULL,
-    field_name VARCHAR(160) NULL,
-    device_id INT UNSIGNED NULL,
-    pump_key VARCHAR(64) NULL,
-    mode ENUM('manual','auto') NOT NULL DEFAULT 'manual',
-    desired_state ENUM('on','off') NOT NULL DEFAULT 'off',
-    status ENUM('unassigned','idle','running') NOT NULL DEFAULT 'unassigned',
-    moisture_low DECIMAL(5,2) NOT NULL DEFAULT 30,
-    moisture_high DECIMAL(5,2) NOT NULL DEFAULT 60,
-    claimed_at TIMESTAMP NULL DEFAULT NULL,
-    last_seen TIMESTAMP NULL DEFAULT NULL,
-    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (id),
-    INDEX idx_pumps_farmer (farmer_id),
-    CONSTRAINT fk_pumps_farmer FOREIGN KEY (farmer_id) REFERENCES users(id)
-      ON UPDATE CASCADE ON DELETE SET NULL,
-    CONSTRAINT fk_pumps_device FOREIGN KEY (device_id) REFERENCES iot_devices(id)
-      ON UPDATE CASCADE ON DELETE SET NULL
-  ) ${T}`,
-
-  `CREATE TABLE IF NOT EXISTS pump_events (
-    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-    pump_id INT UNSIGNED NOT NULL,
-    event VARCHAR(40) NOT NULL,
-    detail VARCHAR(200) NULL,
-    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (id),
-    INDEX idx_pump_events (pump_id, created_at),
-    CONSTRAINT fk_pump_events_pump FOREIGN KEY (pump_id) REFERENCES water_pumps(id)
-      ON UPDATE CASCADE ON DELETE CASCADE
-  ) ${T}`,
-];
-
-// Seed the factory pump registry (QR codes from the Water_Pump dataset). INSERT IGNORE = safe to re-run.
 async function seed(pool) {
   await pool.query('INSERT IGNORE INTO water_pumps(pump_code) VALUES ?', [PUMP_CODES.map((c) => [c])]);
 }
 
-// ───────────── IoT period analysis (24h / 3d / 7d) ─────────────
-// Pure function: turns the aggregates of ONE period into a summary, findings and recommendations.
 const PERIODS = { '24h': { hours: 24, bucket: 1800, en: 'the last 24 hours', bn: 'গত ২৪ ঘণ্টায়' }, '3d': { hours: 72, bucket: 7200, en: 'the last 3 days', bn: 'গত ৩ দিনে' }, '7d': { hours: 168, bucket: 21600, en: 'the last 7 days', bn: 'গত ৭ দিনে' } };
 const IDEAL = { soil_moisture: [40, 70], soil_temp: [18, 32], soil_ph: [6, 7.5], air_temp: [18, 33], humidity: [50, 80], light_lux: [20000, 70000] };
 const SENSOR_LABEL = { soil_moisture: ['Soil moisture', 'মাটির আর্দ্রতা', '%'], soil_temp: ['Soil temperature', 'মাটির তাপমাত্রা', '°C'], soil_ph: ['Soil pH', 'মাটির pH', ''],
@@ -168,7 +73,6 @@ function analyzePeriod(period, S) {
     else if (x.max > 90000) { F('warn', 'light_lux', `Very strong sunlight — peak ${Math.round(x.max).toLocaleString()} lux`, `খুব তীব্র রোদ — সর্বোচ্চ ${Math.round(x.max).toLocaleString()} লাক্স`); R('Use shade nets for seedlings during peak sun.', 'তীব্র রোদে চারার জন্য শেড নেট ব্যবহার করুন।'); }
     else F('good', 'light_lux', `Sunlight is adequate (peak ${Math.round(x.max).toLocaleString()} lux)`, `সূর্যালোক পর্যাপ্ত (সর্বোচ্চ ${Math.round(x.max).toLocaleString()} লাক্স)`);
   }
-  // multi-day periods: point out the driest day
   const days = (S.daily || []).filter((d) => d.soil_moisture != null);
   if (period !== '24h' && days.length >= 2 && M.soil_moisture) {
     const dry = days.reduce((a, b) => (b.soil_moisture < a.soil_moisture ? b : a));
@@ -229,7 +133,6 @@ async function rainExpected(farmerId) {
     const d = w.daily; return (d[0].rain || 0) + (d[1]?.rain || 0) >= 8 || Math.max(d[0].prob, d[1]?.prob || 0) >= 80;
   } catch { return false; }
 }
-// Auto mode: dry soil + no rain coming -> ON; wet enough (or rain coming) -> OFF.
 async function evalPump(p) {
   if (p.mode !== 'auto' || !p.device_id) return p;
   const r = await db.get(LATEST, [p.device_id]);
@@ -287,7 +190,6 @@ module.exports = function mountIoTMonitoring(app) {
     res.json({ device: await deviceView(req.device), readings: rows });
   }));
 
-  // Period report: its own aggregates, chart series, analysis and recommendations for 24h / 3d / 7d.
   app.get('/api/iot/devices/:id/report', auth, allow('farmer', 'admin'), wrap(ownDevice), wrap(async (req, res) => {
     const period = PERIODS[req.query.period] ? req.query.period : '24h', P = PERIODS[period], id = req.device.id;
     const keys = Object.keys(METRICS);
@@ -318,7 +220,6 @@ module.exports = function mountIoTMonitoring(app) {
     res.json({ ...analyzePeriod(period, { n: Number(row.n || 0), m, shares: { dry: num2(row.dry), wet: num2(row.wet), humid: num2(row.humid), hot: num2(row.hot) }, daily }), series, generated_at: new Date().toISOString() });
   }));
 
-  // Demo helper: creates a realistic reading so the dashboard can be shown without hardware.
   app.post('/api/iot/devices/:id/simulate', auth, allow('farmer'), wrap(ownDevice), wrap(async (req, res) => {
     const prev = await db.get(LATEST, [req.device.id]);
     const drift = (p, base, spread, mn, mx) => Math.min(mx, Math.max(mn, (p != null ? Number(p) : base) + (Math.random() - 0.5) * spread));
@@ -331,7 +232,6 @@ module.exports = function mountIoTMonitoring(app) {
     res.json(await deviceView(await db.get('SELECT * FROM iot_devices WHERE id=?', [req.device.id])));
   }));
 
-  // Public ingest endpoint for ESP32 / Arduino / Raspberry Pi. Auth = device key.
   app.post('/api/iot/ingest', rateLimit({ windowMs: 60 * 1000, limit: 300, message: { error: 'Too many requests.' } }), wrap(async (req, res) => {
     const key = String(req.headers['x-device-key'] || req.body?.device_key || '');
     if (!/^[a-f0-9]{32}$/.test(key)) return fail(res, 401, 'Missing or invalid device key.');
@@ -342,7 +242,6 @@ module.exports = function mountIoTMonitoring(app) {
     res.status(201).json({ ok: true, id });
   }));
 
-  /* ───── Water pumps (QR registry from the Water_Pump dataset) ───── */
   app.get('/api/pumps/verify/:code', auth, allow('farmer'), wrap(async (req, res) => {
     const p = await db.get('SELECT farmer_id FROM water_pumps WHERE pump_code=?', [normCode(req.params.code)]);
     res.json(p ? { valid: true, available: p.farmer_id == null, mine: p.farmer_id === req.user.id } : { valid: false });
@@ -401,7 +300,6 @@ module.exports = function mountIoTMonitoring(app) {
   app.get('/api/pumps/:id/events', auth, allow('farmer', 'admin'), wrap(ownPump), wrap(async (req, res) =>
     res.json(await db.all('SELECT * FROM pump_events WHERE pump_id=? ORDER BY id DESC LIMIT 50', [req.pump.id]))));
 
-  // Pump controller (ESP32 relay etc.) polls this with its QR code + key; reports whether the motor is running.
   app.get('/api/pumps-poll', rateLimit({ windowMs: 60 * 1000, limit: 120, message: { error: 'Too many requests.' } }), wrap(async (req, res) => {
     const code = normCode(req.headers['x-pump-code']), key = String(req.headers['x-pump-key'] || '');
     const p = await db.get('SELECT * FROM water_pumps WHERE pump_code=? AND pump_key=? AND farmer_id IS NOT NULL', [code, key]);
