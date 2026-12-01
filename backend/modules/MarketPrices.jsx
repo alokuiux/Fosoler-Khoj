@@ -92,8 +92,6 @@ module.exports = function mountMarketPrices(app) {
     try { res.json((await db.all('SELECT DISTINCT crop_name FROM market_prices ORDER BY crop_name')).map((r) => r.crop_name)); }
     catch (e) { console.error(e); fail(res, 500, 'Could not load crops.'); }
   });
-
-  /* Location-wise comparison of one crop: latest price per market, change vs previous record and vs a week ago, district roll-up. */
   app.get('/api/prices/compare', auth, async (req, res) => {
     try {
       const crop = (req.query.crop || '').trim();
