@@ -1,5 +1,3 @@
-// Profile.jsx — Module 1 · User profile: personal, contact and location info (Alok)
-// Routes: GET/PUT /api/profile, PUT /api/profile/password
 const { bcrypt, db, fail, publicUser, phoneOk, passOk, auth } = require('./common.js');
 
 module.exports = function mountProfile(app) {
