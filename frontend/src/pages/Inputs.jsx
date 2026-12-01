@@ -10,7 +10,6 @@ const CatChips = ({ value, onChange, withAll }) => { const { t } = useApp(); ret
   {withAll && <button role="tab" aria-selected={value === ''} className={'tab' + (value === '' ? ' on' : '')} onClick={() => onChange('')}>{t('allOrders')}</button>}
   {CATS.map((c) => <button key={c} role="tab" aria-selected={value === c} className={'tab' + (value === c ? ' on' : '')} onClick={() => onChange(c)}><Icon n={CAT_ICON[c]} /> {t('ic_' + c)}</button>)}</div>; };
 
-/* ───────── buyer side: order form ───────── */
 function OrderForm({ product: p, onDone, onCancel }) {
   const { t, notify, user } = useApp();
   const [f, setF] = useState({ quantity: '', delivery_method: 'delivery', delivery_address: [user.village, user.district].filter(Boolean).join(', '), payment_method: 'cash', note: '' });
@@ -54,7 +53,6 @@ function Shop({ onOrdered }) {
   </>;
 }
 
-/* ───────── supplier side: manage products ───────── */
 const blank = { name: '', category: 'fertilizer', brand: '', description: '', price: '', unit: 'kg', stock: '', location: '', status: 'active' };
 function ProductForm({ product, onDone, onCancel }) {
   const { t, notify } = useApp(); const [f, setF] = useState(product ? { ...blank, ...product, brand: product.brand || '', description: product.description || '', location: product.location || '' } : blank);
