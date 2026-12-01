@@ -1,4 +1,3 @@
-// modules/index.js — mounts the feature modules (8 original + Module 3 + NGO programs) and creates their tables.
 const Registration = require('./Registration.js');
 const Profile = require('./Profile.js');
 const CropListing = require('./CropListing.js');
@@ -15,7 +14,6 @@ const NGOPrograms = require('./NGOPrograms.js');
 const LoanSupport = require('./LoanSupport.js');
 const NGOHub = require('./NGOHub.js');
 
-// Same order as the original single-file server, so route matching is unchanged.
 function mountAll(app) {
   Registration(app);
   Profile(app);
@@ -25,18 +23,15 @@ function mountAll(app) {
   Weather(app);
   IoTMonitoring(app);
   Advisory(app);
-  InputStore(app); // Module 3
-  MarketPrices(app); // Module 3
-  LivePrices(app); // real-time market + super-shop prices (additive)
-  AdminReports(app); // Module 3
-  NGOPrograms(app); // legacy community-program data; NGO UI is loan-only
-  LoanSupport(app); // verified NGO / bank / support-organization lending
-  NGOHub(app); // NGO-centered farmer support workflows
+  InputStore(app);
+  MarketPrices(app);
+  LivePrices(app);
+  AdminReports(app);
+  NGOPrograms(app);
+  LoanSupport(app);
+  NGOHub(app);
 }
 
-// Additive only: CREATE TABLE IF NOT EXISTS. The existing users/listings tables keep their data and columns.
-// The ONE change to an existing table is adding 'ngo' to the allowed values of users.role (needed for the new NGO role).
-// Extending an ENUM at the end is a safe, data-preserving change: every existing row keeps its value. It runs only if 'ngo' is missing.
 async function allowNgoRole(pool) {
   const [rows] = await pool.query("SELECT COLUMN_TYPE AS t FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='users' AND COLUMN_NAME='role'");
   if (rows[0] && !/'ngo'/.test(rows[0].t)) {
@@ -45,7 +40,6 @@ async function allowNgoRole(pool) {
   }
 }
 
-// Adds a column to a table that already exists in an older database (new installs get it from CREATE TABLE). Existing rows are untouched.
 async function addColumnIfMissing(pool, table, column, ddl) {
   const [rows] = await pool.query('SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? AND COLUMN_NAME=?', [table, column]);
   if (!rows.length) { await pool.query(`ALTER TABLE ${table} ADD COLUMN ${column} ${ddl}`); console.log(`${table}.${column} added`); }
