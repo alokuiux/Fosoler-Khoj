@@ -16,7 +16,6 @@ function TypeChips({ value, onChange }) { const { t } = useApp(); return <div cl
   <button role="tab" aria-selected={value === ''} className={'tab' + (value === '' ? ' on' : '')} onClick={() => onChange('')}>{t('allOrders')}</button>
   {TYPES.map((k) => <button key={k} role="tab" aria-selected={value === k} className={'tab' + (value === k ? ' on' : '')} onClick={() => onChange(k === value ? '' : k)}><Icon n={TYPE_ICON[k]} /> {t('pt_' + k)}</button>)}</div>; }
 
-/* ───────── program card ───────── */
 function ProgramCard({ p, role, onChanged, onEdit, onParticipants }) {
   const { t, lang, notify } = useApp(); const [busy, setBusy] = useState(false);
   const full = p.seats != null && p.enrolled >= p.seats; const joined = p.my_status === 'registered';
@@ -59,7 +58,6 @@ function ProgramCard({ p, role, onChanged, onEdit, onParticipants }) {
     </div></article>;
 }
 
-/* ───────── create / edit a program ───────── */
 const blank = { title: '', type: 'training', description: '', mode: 'in_person', division: '', district: '', venue: '', online_link: '', start_date: '', end_date: '', seats: '', contact_phone: '' };
 function ProgramForm({ program, onDone, onCancel }) {
   const { t, notify, user } = useApp();
@@ -87,7 +85,6 @@ function ProgramForm({ program, onDone, onCancel }) {
     <div className="row full"><button className="btn" disabled={busy}>{t('save')}</button><button type="button" className="btn alt2" onClick={onCancel}>{t('cancel')}</button></div></form>;
 }
 
-/* ───────── participants of one program ───────── */
 function Participants({ program, onBack, canRemove }) {
   const { t, lang, notify } = useApp(); const [rows, reload] = useLoad(() => api(`/programs/${program.id}/participants`), [program.id]);
   const remove = async (r) => { if (!confirm(t('confirmRemove'))) return; try { await api(`/programs/${program.id}/participants/${r.id}`, { method: 'DELETE' }); reload(); } catch (x) { notify(x.message); } };
@@ -99,7 +96,6 @@ function Participants({ program, onBack, canRemove }) {
         <td className="num">{canRemove && <button className="ghost sm danger-h" onClick={() => remove(r)}><Icon n="userminus" /> {t('removeParticipant')}</button>}</td></tr>)}</tbody></table></div>}</div>;
 }
 
-/* ───────── organization profile (NGO / bank / agricultural support) ───────── */
 function OrgProfile() {
   const { t, notify } = useApp(); const [p, , , setP] = useLoad(() => api('/ngo/profile'), []); const [err, setErr] = useState('');
   if (!p) return <Skeleton n={1} />;
@@ -117,7 +113,6 @@ function OrgProfile() {
     {err && <p className="err full" role="alert">{err}</p>}<button className="btn full">{t('save')}</button></form>;
 }
 
-/* ───────── directory of organizations; admins verify here ───────── */
 function Directory({ admin }) {
   const { t, notify } = useApp(); const [list, reload] = useLoad(() => api('/ngo'), []); const [filter, setFilter] = useState(admin ? 'pending' : 'all'); const [q, setQ] = useState('');
   const verify = async (n) => { try { await api(`/ngo/${n.id}/verify`, { method: 'PATCH', body: { verified: !Number(n.verified) } }); reload(); } catch (x) { notify(x.message); } };
@@ -137,7 +132,6 @@ function Directory({ admin }) {
         {admin && <button className={'btn sm ' + (Number(n.verified) ? 'alt2' : '')} onClick={() => verify(n)}><Icon n="shield" /> {Number(n.verified) ? t('removeVerification') : t('verifyNgo')}</button>}</div></article>)}</div>}</>;
 }
 
-/* ───────── program list with filters ───────── */
 function List({ query, role, emptyText, onEdit, onParticipants, withFilters, onLoaded }) {
   const { t } = useApp(); const [type, setType] = useState(''); const [q, setQ] = useState(''); const [mode, setMode] = useState(''); const [place, setPlace] = useState('');
   const [list, reload] = useLoad(() => api(`/programs?${query}&type=${type}&mode=${mode}&place=${encodeURIComponent(place)}&q=${encodeURIComponent(q)}`).then((r) => { if (onLoaded) onLoaded(r); return r; }), [query, type, q, mode, place]);
@@ -149,7 +143,6 @@ function List({ query, role, emptyText, onEdit, onParticipants, withFilters, onL
     {!list ? <Skeleton n={2} /> : !list.length ? <Empty icon="heart" text={emptyText} /> : <div className="cards wide">{list.map((p) => <ProgramCard key={p.id} p={p} role={role} onChanged={reload} onEdit={onEdit} onParticipants={onParticipants} />)}</div>}</>;
 }
 
-/* ───────── page ───────── */
 export default function Programs() {
   const { t, user } = useApp(); const role = user.role;
   const tabs = role === 'ngo' ? [['mine', 'heart', t('myPrograms')], ['new', 'plus', t('newProgram')], ['org', 'user', t('orgProfile')]]
