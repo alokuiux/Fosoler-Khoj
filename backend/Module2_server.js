@@ -12,7 +12,6 @@ const app = express();
 const path = require('path');
 
 app.use(cors());
-// The photo-upload route parses its own (larger) JSON body in server.jsx
 app.use((req, res, next) => (req.path === '/api/disease/analyze' ? next() : express.json({ limit: '100kb' })(req, res, next)));
 
 const ROLES = ['farmer', 'buyer', 'expert', 'supplier'];
@@ -179,7 +178,6 @@ app.delete('/api/listings/:id', auth, allow('farmer', 'admin'), ownListing, asyn
 });
 
 app.get('/api/admin/stats', auth, allow('admin'), async (req, res) => {
-  // mysql2 returns an object for SELECT ... AS n
   const c = async (sql) => {
     const row = await db.get(sql);
     return Number(row?.n || 0);
@@ -214,7 +212,6 @@ app.patch('/api/admin/listings/:id', auth, allow('admin'), async (req, res) => {
   res.json({ ok: true });
 });
 
-// Module 2: weather, IoT monitoring, AI disease detection, expert advisory, role dashboards
 require('./server.jsx')({ app, db, auth, allow, fail });
 
 app.get('/api/health', async (req, res) => {
@@ -226,8 +223,6 @@ app.get('/api/health', async (req, res) => {
   }
 });
 
-// Production: serve the React SPA from the same domain.
-// API routes always stay under /api, while every frontend route falls back to index.html.
 const FRONTEND_DIST = path.resolve(__dirname, '../frontend/dist');
 if (process.env.NODE_ENV === 'production') {
   app.use(express.static(FRONTEND_DIST, { index: false }));
