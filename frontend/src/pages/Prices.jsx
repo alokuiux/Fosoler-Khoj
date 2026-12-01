@@ -11,7 +11,6 @@ const Trend = ({ pct }) => {
   return <span className={'trend ' + (up ? 'up' : down ? 'down' : 'flat')}><Icon n={up ? 'trendup' : down ? 'trenddown' : 'chart'} /> {up ? '+' : ''}{pct}%</span>;
 };
 
-/* ───────── add / edit one price record (admin + expert) ───────── */
 function PriceForm({ record, crops, onDone, onCancel }) {
   const { t, notify } = useApp();
   const [f, setF] = useState(record ? { crop_name: record.crop_name, market_name: record.market_name, district: record.district || '', price: record.price, available_quantity: record.available_quantity ?? 0, unit: record.unit, price_date: record.price_date, source: record.source || '' }
@@ -37,7 +36,6 @@ function PriceForm({ record, crops, onDone, onCancel }) {
   </form>;
 }
 
-/* ───────── tab 1: overview ───────── */
 function Overview({ data, q, setQ, district, setDistrict, crop, pick, goTab }) {
   const { t, lang } = useApp();
   const items = data.items.filter((i) => !crop || i.crop_name === crop);
@@ -78,7 +76,6 @@ function Overview({ data, q, setQ, district, setDistrict, crop, pick, goTab }) {
     </div></>;
 }
 
-/* ───────── tab 2: historical trend ───────── */
 function TrendTab({ data, crop, setCrop, ver }) {
   const { t, lang } = useApp();
   const [days, setDays] = useState(30); const [market, setMarket] = useState(''); const [chart, setChart] = useState('line');
@@ -107,7 +104,6 @@ function TrendTab({ data, crop, setCrop, ver }) {
   </div>;
 }
 
-/* ───────── tab 3: location-wise comparison ───────── */
 function CompareTab({ data, crop, setCrop, ver }) {
   const { t } = useApp();
   const name = crop || data.crops[0]?.crop_name || '';
@@ -131,7 +127,6 @@ function CompareTab({ data, crop, setCrop, ver }) {
   </>;
 }
 
-/* ───────── tab 4: what farmers ask on Fosoler Khoj, versus the market ───────── */
 function FarmersTab({ data }) {
   const { t } = useApp(); const [listing] = useLoad(() => api('/prices/listings'), []);
   const mk = (name) => data.crops.find((c) => c.crop_name.toLowerCase() === (name || '').toLowerCase());
@@ -146,7 +141,6 @@ function FarmersTab({ data }) {
   </div>;
 }
 
-/* ───────── tab 5: price management (admin + expert) ───────── */
 function ManageTab({ crops, data, refresh, ver }) {
   const { t, user, notify } = useApp(); const isAdmin = user.role === 'admin';
   const [q, setQ] = useState(''); const [mine, setMine] = useState(false); const [page, setPage] = useState(1); const [form, setForm] = useState(null);
@@ -173,7 +167,6 @@ function ManageTab({ crops, data, refresh, ver }) {
     </div></>;
 }
 
-/* ───────── tab: real-time market + super-shop prices ───────── */
 const fmtExact = (iso, lang, seconds) => iso ? new Date(iso).toLocaleString(lang === 'bn' ? 'bn-BD' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', ...(seconds ? { second: '2-digit' } : {}), timeZone: 'Asia/Dhaka' }) : '—';
 
 const Delta = ({ c, t }) => {
@@ -229,7 +222,7 @@ function LiveTab({ ver }) {
     try { const r = await api('/prices/live' + (force ? '?refresh=1' : '')); if (id === seq.current) { setData(r); if (force) notify('✓ ' + t('lv_refreshed')); } }
     catch (x) { if (id === seq.current) setErr(x.message || t('lv_loadFail')); }
     finally { if (id === seq.current) setBusy(false); }
-  }, []); // eslint-disable-line
+  }, []);
   React.useEffect(() => { load(false); }, [load, ver]);
   const st = !data ? null : data.status === 'live' ? 'live' : data.status === 'mixed' ? 'mixed' : 'verified';
   const why = !data ? '' : data.status === 'not_configured' ? t('lv_notConn') : data.status === 'unavailable' ? t('lv_down') : data.status === 'mixed' ? `${data.liveRows}/${data.totalRows} ${t('lv_mixed')}` : t('lv_allLive');
@@ -257,7 +250,6 @@ function LiveTab({ ver }) {
   </>;
 }
 
-/* ───────── page ───────── */
 export default function Prices() {
   const { t, lang, user } = useApp();
   const canAdd = user.role === 'admin' || user.role === 'expert';
