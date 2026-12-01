@@ -1,10 +1,4 @@
-// Weather.jsx — Module 2 · Weather information, 7-day forecast and farm decision advice (Zim)
-// Routes: GET /api/weather/districts, GET /api/weather (Open-Meteo, no API key needed).
 const { auth, wrap } = require('./common.js');
-
-// ───────────── Reference data ─────────────
-// Static reference data for Module 2: district coordinates, weather codes,
-// seasonal crop tips and the disease knowledge base used by the rule engine.
 
 const DISTRICTS = {
   Dhaka: [23.8103, 90.4125], Gazipur: [23.9999, 90.4203], Narayanganj: [23.6238, 90.5], Tangail: [24.2513, 89.9167],
@@ -50,7 +44,6 @@ const WMO = [
 ];
 const wmo = (c) => { const r = WMO.find(([codes]) => codes.includes(c)) || WMO[3]; return { en: r[1], bn: r[2], icon: r[3] }; };
 
-// Bangladesh crop calendar tip per month (index 0 = January)
 const MONTH_TIPS = [
   ['Boro rice seedlings are in the field: keep 2–3 cm water and protect from cold fog.', 'বোরো ধানের চারা মাঠে: ২–৩ সেমি পানি রাখুন এবং শীতের কুয়াশা থেকে রক্ষা করুন।'],
   ['Top-dress boro with urea and watch for blast on foggy mornings. Harvest mustard and potato.', 'বোরোতে ইউরিয়া উপরি প্রয়োগ করুন, কুয়াশায় ব্লাস্ট লক্ষ্য রাখুন। সরিষা ও আলু তুলুন।'],
@@ -66,9 +59,6 @@ const MONTH_TIPS = [
   ['Transplant Boro in cold-safe seedbeds, protect seedlings with polythene at night.', 'বোরো রোপণ করুন; রাতে চারা পলিথিন দিয়ে ঢেকে ঠান্ডা থেকে বাঁচান।'],
 ];
 
-// ---- Disease knowledge base ----
-// symptoms: codes the farmer can tick; env: favourable conditions (hum %, temp °C, wet = rainy/wet soil)
-
 const wxCache = new Map();
 
 function buildAdvice(cur, d) {
@@ -79,7 +69,7 @@ function buildAdvice(cur, d) {
   const prob48 = Math.max(d[0]?.prob || 0, d[1]?.prob || 0);
   const windMax = Math.max(d[0]?.wind || 0, d[1]?.wind || 0);
 
-  // Irrigation
+
   if (rain48 >= 10 || prob48 >= 70)
     add('irrigation', 'good', 'Hold irrigation', 'সেচ বন্ধ রাখুন', `Rain is likely (about ${rain48.toFixed(0)} mm in 48 hours). Skip irrigation to save water and avoid waterlogging.`, `আগামী ৪৮ ঘণ্টায় প্রায় ${rain48.toFixed(0)} মিমি বৃষ্টির সম্ভাবনা। পানি বাঁচাতে ও জলাবদ্ধতা এড়াতে সেচ দেবেন না।`);
   else if (rain3 < 2 && d[0]?.tmax >= 32)
@@ -87,17 +77,16 @@ function buildAdvice(cur, d) {
   else
     add('irrigation', 'good', 'Normal irrigation', 'স্বাভাবিক সেচ', 'No extreme weather ahead. Check soil moisture by hand and irrigate only if the top 5 cm is dry.', 'আবহাওয়া স্বাভাবিক। মাটির ওপরের ৫ সেমি শুকনো হলেই সেচ দিন।');
 
-  // Harvest
+
   const dry = d.slice(0, 4).findIndex((x) => x.rain < 1 && x.prob <= 30);
   if (dry === 0) add('harvest', 'good', 'Good harvest day today', 'আজ ফসল কাটার ভালো দিন', 'Dry weather today. Harvest mature crops and dry them in the sun the same day.', 'আজ আবহাওয়া শুকনো। পাকা ফসল কাটুন এবং একই দিনে রোদে শুকান।');
   else if (dry > 0) add('harvest', 'warn', `Best harvest day: ${d[dry].date}`, `ফসল কাটার সেরা দিন: ${d[dry].date}`, 'Rain is possible before then. Harvest only fully mature crops now and keep cut produce covered.', 'এর আগে বৃষ্টির সম্ভাবনা আছে। শুধু পুরো পাকা ফসল কাটুন এবং কাটা ফসল ঢেকে রাখুন।');
   else add('harvest', 'danger', 'No dry window for 4 days', '৪ দিন শুকনো সময় নেই', 'Harvest only what is ready in rain gaps, thresh under cover and dry grain quickly to avoid sprouting and mould.', 'বৃষ্টির ফাঁকে শুধু পাকা ফসল কাটুন, ঢাকা জায়গায় মাড়াই করুন এবং ধান দ্রুত শুকান।');
 
-  // Spraying
   if (windMax >= 25 || prob48 >= 60) add('spray', 'warn', 'Postpone spraying', 'স্প্রে পিছিয়ে দিন', 'Wind or rain would wash away or drift the spray. Wait for a calm, dry spell.', 'বাতাস বা বৃষ্টিতে স্প্রে ভেসে বা ধুয়ে যাবে। শান্ত ও শুকনো সময়ের অপেক্ষা করুন।');
   else add('spray', 'good', 'Good spraying conditions', 'স্প্রে করার ভালো সময়', 'Low wind and little rain. Spray early morning, and follow label doses and waiting periods.', 'বাতাস কম, বৃষ্টি কম। ভোরে স্প্রে করুন এবং লেবেলের মাত্রা ও অপেক্ষার সময় মানুন।');
 
-  // Alerts
+
   if (d.slice(0, 3).some((x) => x.rain >= 50)) add('alert', 'danger', 'Heavy rain alert', 'ভারী বৃষ্টির সতর্কতা', 'Clear drainage channels, raise seedbeds, and move harvested crops and inputs to high, dry places.', 'নিষ্কাশন নালা পরিষ্কার করুন, বীজতলা উঁচু করুন এবং কাটা ফসল ও উপকরণ উঁচু শুকনো জায়গায় রাখুন।');
   if (d[0]?.tmax >= 36) add('alert', 'danger', 'Extreme heat', 'তীব্র গরম', 'Mulch the soil, irrigate in cool hours, and avoid field work at noon.', 'মালচিং করুন, ঠান্ডা সময়ে সেচ দিন এবং দুপুরে মাঠে কাজ এড়ান।');
   else if (d[0]?.tmax >= 33) add('alert', 'warn', 'Heat stress risk', 'গরমের চাপ', 'Watch for leaf wilting at midday. Light mulch and evening irrigation help.', 'দুপুরে পাতা নেতিয়ে পড়ছে কিনা দেখুন। হালকা মালচ ও সন্ধ্যায় সেচ উপকারী।');
@@ -105,7 +94,7 @@ function buildAdvice(cur, d) {
   if ((cur.humidity >= 85 && cur.temp >= 20 && cur.temp <= 32) || rain3 >= 15)
     add('disease', 'warn', 'Fungal and bacterial disease risk', 'ছত্রাক ও ব্যাকটেরিয়া রোগের ঝুঁকি', 'Warm and humid weather favours blast, blight and mildew. Scout your field and use Disease Check if you see spots.', 'উষ্ণ ও আর্দ্র আবহাওয়ায় ব্লাস্ট, ধ্বসা ও মিলডিউ বাড়ে। মাঠ দেখুন, দাগ দেখলে রোগ শনাক্তকরণ ব্যবহার করুন।');
 
-  // Seasonal crop management
+
   const m = new Date().getMonth();
   add('crop', 'info', 'Crop management this month', 'এ মাসের ফসল ব্যবস্থাপনা', MONTH_TIPS[m][0], MONTH_TIPS[m][1]);
   return out;
