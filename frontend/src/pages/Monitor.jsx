@@ -2,7 +2,6 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { api } from '../api.js'; import { useApp } from '../context.jsx';
 import { Icon, PageHead, useLoad, Skeleton, Empty, Gauge, Spark, ago } from '../components.jsx';
 
-// key, icon, gauge min, gauge max, ideal band, unit
 const G = [
   ['soil_moisture', 'drop', 0, 100, [40, 70], '%'], ['soil_temp', 'thermo', 10, 45, [18, 32], '°C'], ['soil_ph', 'leaf', 4, 9, [6, 7.5], 'pH'],
   ['air_temp', 'sun', 5, 45, [18, 33], '°C'], ['humidity', 'weather', 0, 100, [50, 80], '%'], ['light_lux', 'sun', 0, 100000, [20000, 70000], 'lx'],
@@ -13,7 +12,6 @@ const LEVEL_ICON = { danger: 'alert', warn: 'alert', good: 'check', info: 'bulb'
 const fmt = (k, v) => (v == null ? '–' : k === 'light_lux' ? Math.round(v).toLocaleString() : v);
 const unitOf = (k) => G.find((g) => g[0] === k)[5];
 
-/* Report for ONE period: its own stats, chart, analysis and recommendations (fetched from /report?period=) */
 function PeriodReport({ id, tick }) {
   const { t, lang } = useApp();
   const [period, setPeriod] = useState('24h'); const [metric, setMetric] = useState('soil_moisture');
@@ -86,7 +84,6 @@ export default function Monitor() {
   const [list, reload] = useLoad(() => api('/iot/devices'), []);
   const [tick, setTick] = useState(0); const [spin, setSpin] = useState(false);
   const [f, setF] = useState({ name: '', field_name: '' }); const [adding, setAdding] = useState(false);
-  // Refresh = reload the device list (live values) AND every period report
   const refresh = useCallback(async () => { setSpin(true); setTick((x) => x + 1); await reload(); setSpin(false); }, [reload]);
   useEffect(() => { const id = setInterval(refresh, 30000); return () => clearInterval(id); }, [refresh]);
   const add = async (e) => { e.preventDefault(); try { await api('/iot/devices', { method: 'POST', body: f }); setF({ name: '', field_name: '' }); setAdding(false); notify('✓ ' + t('saved')); refresh(); } catch (x) { notify(x.message); } };
